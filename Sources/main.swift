@@ -1,0 +1,454 @@
+import AppKit
+import Carbon
+import Combine
+import SwiftUI
+import UniformTypeIdentifiers
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    static var shared: AppDelegate!
+    /// One controller (panel + frame loop) per enabled dock.
+    private(set) var controllers: [UUID: DockController] = [:]
+    private var cancellables = Set<AnyCancellable>()
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private var galleryPopover: NSPopover?
+
+    override init() {
+        super.init()
+        AppDelegate.shared = self
+    }
+
+    /// Snapshot and self-test runs: no single-instance check and no macOS Dock changes.
+    static var isToolRun: Bool {
+        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") } || SelfTest.isRequested
+    }
+
+    /// Controllers in the order the docks are listed in settings.
+    var orderedControllers: [DockController] {
+        Store.shared.config.docks.compactMap { controllers[$0.id] }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Only one instance.
+        let me = ProcessInfo.processInfo.processIdentifier
+        if !AppDelegate.isToolRun, let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != me }) {
+            NSApp.terminate(nil)
+            return
+        }
+        NSApp.setActivationPolicy(.accessory)
+        _ = SystemMonitor.shared
+        syncDocks()
+        // Rebuild the set of dock panels when docks are added, removed, turned on or off.
+        Store.shared.$config
+            .map { $0.docks.filter(\.enabled).map(\.id) }
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.syncDocks() } }
+            .store(in: &cancellables)
+        BadgeMonitor.shared.onNewBadge = { [weak self] paths in
+            self?.orderedControllers.forEach { $0.notify(paths) }
+        }
+        if SelfTest.isRequested { SelfTest.run(self); return }
+        updateStatusItem()
+        registerHotkeys()
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--snapshot-settings"), i + 2 < args.count {
+            let dockIdx = i + 3 < args.count ? Int(args[i + 3]) : nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { self.snapshotSettings(to: args[i + 1], page: args[i + 2], dockIndex: dockIdx) }
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--snapshot-widgets"), i + 2 < args.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { self.snapshotWidgets(to: args[i + 1], kinds: args[i + 2]) }
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
+            let hoverFrac = i + 2 < args.count ? Double(args[i + 2]) : nil
+            let dockIdx = i + 3 < args.count ? Int(args[i + 3]) : nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { self.snapshot(to: args[i + 1], hoverFrac: hoverFrac, dockIndex: dockIdx) }
+            }
+            return
+        }
+        if Store.shared.settings.replaceSystemDock { SystemDock.hide() }
+        if Store.shared.settings.showBadges, !BadgeMonitor.shared.trusted,
+           !UserDefaults.standard.bool(forKey: "askedAccessibility") {
+            UserDefaults.standard.set(true, forKey: "askedAccessibility")
+            BadgeMonitor.shared.requestAccess()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard !AppDelegate.isToolRun, !controllers.isEmpty else { return }
+        if Store.shared.settings.replaceSystemDock { SystemDock.restore() }
+        Store.shared.save()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
+    // MARK: Docks
+
+    func syncDocks() {
+        let wanted = Store.shared.config.docks.filter(\.enabled).map(\.id)
+        for (id, c) in controllers where !wanted.contains(id) {
+            c.teardown()
+            controllers[id] = nil
+        }
+        for id in wanted where controllers[id] == nil {
+            controllers[id] = DockController(dockID: id)
+        }
+    }
+
+    /// The dock (other than `except`) that is showing under the cursor.
+    func dock(under p: NSPoint, except: UUID? = nil) -> DockController? {
+        orderedControllers.first { $0.dockID != except && $0.containsMouse(p) }
+    }
+
+    /// Profile hotkeys act on the dock under the cursor, otherwise on the first dock that may switch profile.
+    private func profileTarget() -> UUID? {
+        if let c = dock(under: NSEvent.mouseLocation), c.dock.allowProfileSwitch { return c.dockID }
+        return orderedControllers.first { $0.dock.allowProfileSwitch }?.dockID
+    }
+
+    func toggleAllDocks() { orderedControllers.forEach { $0.toggleVisibility() } }
+
+    @MainActor private func snapshot(to path: String, hoverFrac: Double?, dockIndex: Int?) {
+        let list = orderedControllers
+        guard let c = dockIndex.flatMap({ $0 < list.count ? list[$0] : nil }) ?? list.first else { NSApp.terminate(nil); return }
+        c.relayout()
+        let st = c.state
+        st.visible = true
+        if CommandLine.arguments.contains("--jiggle") { JiggleMode.shared.beginWithoutMonitors() }
+        if let f = hoverFrac {
+            let g = st.geo
+            st.hovering = true
+            st.mag = MagState(x: g.baseStart + g.baseLength * f, amount: 1, inBand: true)
+        }
+        let view = DockRootView(state: st).background(Color(white: 0.55))
+        let r = ImageRenderer(content: view)
+        r.scale = 2
+        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+        NSApp.terminate(nil)
+    }
+
+    /// `--snapshot-widgets out.png kind1,kind2,…` draws just those widgets (live in dark, gallery preview in light),
+    /// and each one's popover next to it as out-<kind>.png – without the dock's menus, which render as placeholders.
+    @MainActor private func snapshotWidgets(to path: String, kinds: String) {
+        let theme = Store.shared.config.docks.first?.theme ?? Theme()
+        let list = kinds.split(separator: ",").compactMap { WidgetKind(rawValue: String($0)) }
+        func write(_ view: some View, _ file: String) {
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: file))
+            }
+        }
+        func row(_ live: Bool) -> some View {
+            HStack(spacing: 8) {
+                ForEach(list) { k in WidgetContent(item: .widget(k), size: 56, theme: theme, interactive: live) }
+            }
+            .padding(10)
+        }
+        write(VStack(alignment: .leading, spacing: 12) {
+            row(true).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.13))).environment(\.colorScheme, .dark)
+            row(false).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.93))).environment(\.colorScheme, .light)
+        }.padding(16).background(Color(white: 0.5)), path)
+        for k in list where k.spec?.hasPopover == true {
+            var item = DockItem.widget(k)
+            item.config = nil
+            let ctx = WidgetContext(item: item, size: 56, tiles: true, accent: theme.accent.color, interactive: k != .snippets,
+                                    openPopover: {}, closePopover: {})
+            if k == .qrCode { EWQRModel.shared.text[item.id] = "https://example.com" }
+            if k == .calculator {
+                EWCalcModel.shared.input[item.id] = "12*7"; EWCalcModel.shared.commit(item.id)
+                EWCalcModel.shared.input[item.id] = "200+15%"
+            }
+            write(WidgetRegistry.popover(k.rawValue, ctx: ctx).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .dark),
+                  path.replacingOccurrences(of: ".png", with: "-\(k.rawValue).png"))
+        }
+        NSApp.terminate(nil)
+    }
+
+    @MainActor private func snapshotSettings(to path: String, page: String, dockIndex: Int?) {
+        SettingsNav.shared.page = SettingsPage(rawValue: page) ?? .docks
+        let args = CommandLine.arguments
+        if let j = args.firstIndex(of: "--category"), j + 1 < args.count { DEModel.shared.category = args[j + 1] }
+        let docks = Store.shared.config.docks
+        if let i = dockIndex, i < docks.count { SettingsNav.shared.selectedDock = docks[i].id }
+        let view = SettingsView(snapshot: true).background(Color(nsColor: .windowBackgroundColor))
+        let r = ImageRenderer(content: view)
+        r.scale = 1.5
+        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+        NSApp.terminate(nil)
+    }
+
+    // MARK: Hotkeys
+
+    func registerHotkeys() {
+        let hk = HotKeys.shared
+        hk.unregisterAll()
+        guard Store.shared.settings.hotkeysEnabled else { return }
+        hk.register(id: 1, keyCode: kVK_ANSI_D, modifiers: HotKeys.mods) { [weak self] in self?.toggleAllDocks() }
+        hk.register(id: 2, keyCode: kVK_ANSI_E, modifiers: HotKeys.mods) { JiggleMode.shared.toggle() }
+        for (i, key) in HotKeys.numberKeys.enumerated() {
+            hk.register(id: UInt32(10 + i), keyCode: key, modifiers: HotKeys.mods) { [weak self] in
+                guard let target = self?.profileTarget() else { return }
+                withAnimation(.spring(duration: 0.3)) { Store.shared.switchProfile(dock: target, number: i) }
+            }
+        }
+    }
+
+    // MARK: Status item
+
+    func updateStatusItem() {
+        if Store.shared.settings.showMenuBarIcon {
+            if statusItem == nil { setupStatusItem() }
+        } else if let s = statusItem {
+            NSStatusBar.system.removeStatusItem(s)
+            statusItem = nil
+        }
+    }
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem?.button?.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "DockDock")
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem?.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let store = Store.shared
+        let docks = store.config.docks
+
+        let toggle = NSMenuItem(title: docks.count > 1 ? "Show / Hide Docks" : "Show / Hide Dock",
+                                action: #selector(toggleDock), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(toggle)
+        let editing = JiggleMode.shared.active
+        let jiggle = NSMenuItem(title: editing ? "Done Editing Docks" : (docks.count > 1 ? "Edit Docks on Screen" : "Edit Dock on Screen"),
+                                action: #selector(toggleJiggle), keyEquivalent: "e")
+        jiggle.keyEquivalentModifierMask = [.control, .option, .command]
+        jiggle.target = self
+        menu.addItem(jiggle)
+        menu.addItem(.separator())
+
+        func profileItems(for dock: DockConfig, into m: NSMenu) {
+            let current = store.profile(forDock: dock.id).id
+            for (i, p) in store.config.profiles.enumerated() {
+                let item = NSMenuItem(title: p.name, action: #selector(switchProfile(_:)), keyEquivalent: "")
+                item.tag = i
+                item.representedObject = dock.id
+                item.target = self
+                item.state = p.id == current ? .on : .off
+                m.addItem(item)
+            }
+        }
+
+        if docks.count == 1, let d = docks.first {
+            addContentItems(for: d, into: menu)
+            menu.addItem(.separator())
+            let header = NSMenuItem(title: "Profiles", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            profileItems(for: d, into: menu)
+        } else {
+            let header = NSMenuItem(title: "Docks", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            for d in docks {
+                let item = NSMenuItem(title: d.name, action: nil, keyEquivalent: "")
+                let sub = NSMenu()
+                let shown = NSMenuItem(title: "Show This Dock", action: #selector(toggleDockEnabled(_:)), keyEquivalent: "")
+                shown.representedObject = d.id
+                shown.target = self
+                shown.state = d.enabled ? .on : .off
+                sub.addItem(shown)
+                sub.addItem(.separator())
+                addContentItems(for: d, into: sub)
+                sub.addItem(.separator())
+                profileItems(for: d, into: sub)
+                item.submenu = sub
+                if !d.enabled { item.title += " (off)" }
+                menu.addItem(item)
+            }
+        }
+        menu.addItem(.separator())
+
+        let replace = NSMenuItem(title: "Replace the macOS Dock", action: #selector(toggleReplace), keyEquivalent: "")
+        replace.target = self
+        replace.state = store.settings.replaceSystemDock ? .on : .off
+        menu.addItem(replace)
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit DockDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quit)
+    }
+
+    /// "Add Widget ▸", widget gallery, "Add App or Folder…" and "Theme ▸" for one dock.
+    private func addContentItems(for dock: DockConfig, into menu: NSMenu) {
+        let store = Store.shared
+        let widgets = NSMenuItem(title: "Add Widget", action: nil, keyEquivalent: "")
+        let wm = NSMenu()
+        let gallery = NSMenuItem(title: "Open Widget Gallery…", action: #selector(showGalleryAction(_:)), keyEquivalent: "")
+        gallery.target = self
+        gallery.representedObject = MenuPayload(dock: dock.id)
+        wm.addItem(gallery)
+        for cat in WidgetKind.categories {
+            wm.addItem(.separator())
+            let header = NSMenuItem(title: cat, action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            wm.addItem(header)
+            for w in WidgetKind.allCases where w.category == cat {
+                let it = NSMenuItem(title: w.title, action: #selector(addWidgetAction(_:)), keyEquivalent: "")
+                it.image = NSImage(systemSymbolName: w.symbol, accessibilityDescription: nil)
+                it.target = self
+                it.representedObject = MenuPayload(dock: dock.id, widget: w)
+                wm.addItem(it)
+            }
+        }
+        widgets.submenu = wm
+        menu.addItem(widgets)
+
+        let addApp = NSMenuItem(title: "Add App or Folder…", action: #selector(addAppAction(_:)), keyEquivalent: "")
+        addApp.target = self
+        addApp.representedObject = MenuPayload(dock: dock.id)
+        menu.addItem(addApp)
+
+        let themes = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+        let tm = NSMenu()
+        for t in Theme.presets + store.settings.customThemes {
+            let it = NSMenuItem(title: t.name, action: #selector(setThemeAction(_:)), keyEquivalent: "")
+            it.target = self
+            it.state = dock.theme.id == t.id ? .on : .off
+            it.representedObject = MenuPayload(dock: dock.id, theme: t)
+            tm.addItem(it)
+        }
+        themes.submenu = tm
+        menu.addItem(themes)
+    }
+
+    @objc private func addWidgetAction(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? MenuPayload, let w = p.widget else { return }
+        withAnimation(.spring(duration: 0.3)) { Store.shared.add(.widget(w), toDock: p.dock) }
+    }
+    @objc private func addAppAction(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? MenuPayload else { return }
+        pickAndAdd(dock: p.dock)
+    }
+    @objc private func setThemeAction(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? MenuPayload, let t = p.theme else { return }
+        Store.shared.updateDock(p.dock) { $0.theme = t }
+    }
+    @objc private func showGalleryAction(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? MenuPayload else { return }
+        // Wait for the menu to close before anchoring the popover to the menu bar icon.
+        DispatchQueue.main.async { self.showGallery(dock: p.dock) }
+    }
+
+    /// The widget gallery in a popover under the menu bar icon (what the + button used to show).
+    func showGallery(dock: UUID) {
+        guard let button = statusItem?.button else { openSettings(dock: dock, page: .widgets); return }
+        galleryPopover?.close()
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.contentViewController = NSHostingController(rootView: AddPanel(dockID: dock) { [weak pop] in pop?.close() }.appLocaleEnvironment())
+        galleryPopover = pop
+        NSApp.activate(ignoringOtherApps: true)
+        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    @objc private func toggleDock() { toggleAllDocks() }
+    @objc private func toggleJiggle() {
+        // After the menu has closed, so its click doesn't count as a click elsewhere.
+        DispatchQueue.main.async { JiggleMode.shared.toggle() }
+    }
+    @objc private func switchProfile(_ sender: NSMenuItem) {
+        Store.shared.switchProfile(dock: sender.representedObject as? UUID, number: sender.tag)
+    }
+    @objc private func toggleDockEnabled(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        let store = Store.shared
+        let on = store.dock(id).enabled
+        if on && store.enabledDockCount <= 1 { return }
+        store.updateDock(id) { $0.enabled = !on }
+    }
+    @objc private func openSettingsAction() { openSettings() }
+    @objc private func toggleReplace() {
+        let on = !Store.shared.settings.replaceSystemDock
+        Store.shared.config.settings.replaceSystemDock = on
+        on ? SystemDock.hide() : SystemDock.restore()
+    }
+
+    // MARK: Windows
+
+    /// Opens settings, optionally with a dock selected and a page shown.
+    func openSettings(dock: UUID? = nil, page: SettingsPage? = nil) {
+        if let dock { SettingsNav.shared.selectedDock = dock }
+        if let page { SettingsNav.shared.page = page }
+        if settingsWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
+                             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "DockDock"
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
+            w.contentViewController = NSHostingController(rootView: SettingsView().appLocaleEnvironment())
+            w.isReleasedWhenClosed = false
+            w.center()
+            settingsWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func pickAndAdd(dock: UUID?) {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.application, .folder]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Add to Dock"
+        if panel.runModal() == .OK {
+            withAnimation { Store.shared.addPaths(panel.urls, toDock: dock) }
+        }
+    }
+}
+
+/// Carries the target dock (and widget/theme) through an NSMenuItem.
+final class MenuPayload: NSObject {
+    let dock: UUID
+    let widget: WidgetKind?
+    let theme: Theme?
+    init(dock: UUID, widget: WidgetKind? = nil, theme: Theme? = nil) {
+        self.dock = dock
+        self.widget = widget
+        self.theme = theme
+    }
+}
+
+// MARK: - Entry point
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

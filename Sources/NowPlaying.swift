@@ -1,0 +1,217 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Model
+
+/// What Music or Spotify is playing, read with AppleScript (MediaRemote is closed to third-party apps
+/// on macOS 15.4+). Polls only while an enabled dock shows a "Now Playing" widget, and only talks to
+/// players that are already running – the scripts never launch them.
+final class NowPlayingModel: ObservableObject {
+    static let shared = NowPlayingModel()
+
+    enum Player: String {
+        case music, spotify
+        var bundleID: String { self == .music ? "com.apple.Music" : "com.spotify.client" }
+        var title: String { self == .music ? "Music" : "Spotify" }
+        var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
+    }
+
+    struct Track: Equatable {
+        var title: String
+        var artist: String
+        var playing: Bool
+        var player: Player
+        var artworkURL: String?
+        var key: String { "\(player.rawValue)|\(title)|\(artist)" }
+    }
+
+    @Published private(set) var track: Track?
+    @Published private(set) var artwork: NSImage?
+    private var timer: Timer?
+    private var inFlight = false
+    private var artworkKey: String?
+    /// Scripting runs off the main thread so a slow player never stalls the dock animation.
+    private let queue = DispatchQueue(label: "app.dockdock.nowplaying")
+    private static var compiled: [String: NSAppleScript] = [:]   // only touched on `queue`
+    private static let sep = "\u{1F}"
+
+    private init() {
+        let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.poll() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        DispatchQueue.main.async { self.poll() }
+    }
+
+    /// True when some enabled dock currently shows a Now Playing widget.
+    private var widgetPresent: Bool {
+        let store = Store.shared
+        return store.config.docks.contains { d in
+            d.enabled && store.profile(forDock: d.id).items.contains { $0.widget == .nowPlaying }
+        }
+    }
+
+    func poll() {
+        // Snapshot and self-test runs never script other apps (no Automation prompts from tests).
+        guard !AppDelegate.isToolRun, widgetPresent, !inFlight else { return }
+        let running = [Player.spotify, .music].filter(\.isRunning)
+        guard !running.isEmpty else { apply(nil); return }
+        inFlight = true
+        queue.async {
+            let found = running.compactMap { Self.read($0) }
+            let best = found.first(where: \.playing) ?? found.first
+            DispatchQueue.main.async {
+                self.inFlight = false
+                self.apply(best)
+            }
+        }
+    }
+
+    private func apply(_ t: Track?) {
+        if t != track { track = t }
+        let key = t?.key
+        guard key != artworkKey else { return }
+        artworkKey = key
+        artwork = nil
+        guard let t else { return }
+        if let s = t.artworkURL, let url = URL(string: s), url.scheme == "https" {
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let data, let img = NSImage(data: data) else { return }
+                DispatchQueue.main.async { if self.artworkKey == key { self.artwork = img } }
+            }.resume()
+        } else if t.player == .music {
+            queue.async {
+                let src = """
+                if application id "com.apple.Music" is running then
+                    tell application id "com.apple.Music" to return raw data of artwork 1 of current track
+                end if
+                """
+                guard let data = Self.run(src)?.data, let img = NSImage(data: data) else { return }
+                DispatchQueue.main.async { if self.artworkKey == key { self.artwork = img } }
+            }
+        }
+    }
+
+    /// "playpause", "next track" or "previous track", sent to the player that is showing.
+    func send(_ command: String) {
+        guard let p = track?.player ?? [Player.spotify, .music].first(where: \.isRunning), p.isRunning else { return }
+        if command == "playpause", var t = track { t.playing.toggle(); track = t }   // feels instant
+        queue.async {
+            _ = Self.run("if application id \"\(p.bundleID)\" is running then tell application id \"\(p.bundleID)\" to \(command)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.poll() }
+        }
+    }
+
+    /// Brings the player to the front; opens Music when nothing is running (only on a click).
+    func openPlayer() {
+        let p = track?.player ?? [Player.spotify, .music].first(where: \.isRunning) ?? .music
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).first {
+            app.activate()
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: p.bundleID) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    // MARK: Scripting (runs on `queue`)
+
+    private static func read(_ p: Player) -> Track? {
+        let extra = p == .spotify ? " & sep & (artwork url of trk)" : ""
+        let src = """
+        if application id "\(p.bundleID)" is running then
+            set sep to character id 31
+            tell application id "\(p.bundleID)"
+                set playerState to player state as string
+                if playerState is "stopped" then return ""
+                set trk to current track
+                return playerState & sep & (name of trk) & sep & (artist of trk)\(extra)
+            end tell
+        end if
+        return ""
+        """
+        guard let r = run(src)?.stringValue, !r.isEmpty else { return nil }
+        let parts = r.components(separatedBy: sep)
+        guard parts.count >= 3, !parts[1].isEmpty else { return nil }
+        return Track(title: parts[1], artist: parts[2], playing: parts[0] == "playing", player: p,
+                     artworkURL: parts.count > 3 && !parts[3].isEmpty ? parts[3] : nil)
+    }
+
+    private static func run(_ src: String) -> NSAppleEventDescriptor? {
+        var err: NSDictionary?
+        let script: NSAppleScript
+        if let s = compiled[src] {
+            script = s
+        } else {
+            guard let s = NSAppleScript(source: src), s.compileAndReturnError(&err) else { return nil }
+            compiled[src] = s
+            script = s
+        }
+        let r = script.executeAndReturnError(&err)
+        return err == nil ? r : nil
+    }
+}
+
+// MARK: - Widget
+
+struct NowPlayingWidget: View {
+    let size: CGFloat
+    let tiles: Bool
+    let accent: Color
+    let interactive: Bool
+    @ObservedObject var model = NowPlayingModel.shared
+
+    var body: some View {
+        // Gallery previews show a sample instead of live data.
+        let t = interactive ? model.track
+            : NowPlayingModel.Track(title: "Now Playing", artist: "Music and Spotify", playing: true, player: .music)
+        HStack(spacing: size * 0.14) {
+            artwork(t)
+                .frame(width: size * 0.74, height: size * 0.74)
+                .contentShape(Rectangle())
+                .onTapGesture { model.openPlayer() }
+            VStack(alignment: .leading, spacing: size * 0.02) {
+                Text(t?.title ?? "Nothing playing")
+                    .font(.system(size: size * 0.2, weight: .semibold))
+                    .minimumScaleFactor(0.8)
+                Text(t.map { $0.artist.isEmpty ? $0.player.title : $0.artist } ?? "Music or Spotify")
+                    .font(.system(size: size * 0.16))
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(.secondary)
+                if let t {
+                    HStack(spacing: size * 0.12) {
+                        control("backward.fill") { model.send("previous track") }
+                        control(t.playing ? "pause.fill" : "play.fill", big: true) { model.send("playpause") }
+                        control("forward.fill") { model.send("next track") }
+                    }
+                    .padding(.top, size * 0.02)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, size * 0.13)
+        .tile(width: size * WidgetKind.nowPlaying.widthFactor, height: size, enabled: tiles)
+        .help(t.map { "\($0.title) – \($0.artist) (\($0.player.title))" } ?? "Nothing playing")
+    }
+
+    @ViewBuilder private func artwork(_ t: NowPlayingModel.Track?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.14, style: .continuous)
+        if interactive, let img = model.artwork {
+            Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                .clipShape(shape)
+                .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+        } else {
+            shape.fill(LinearGradient(colors: [accent, accent.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Image(systemName: t == nil ? "music.note" : "music.note.list")
+                    .font(.system(size: size * 0.3, weight: .semibold))
+                    .foregroundStyle(.white))
+                .opacity(t == nil ? 0.55 : 1)
+        }
+    }
+
+    private func control(_ symbol: String, big: Bool = false, action: @escaping () -> Void) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * (big ? 0.22 : 0.17), weight: .semibold))
+            .frame(width: size * 0.26, height: size * 0.24)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+    }
+}

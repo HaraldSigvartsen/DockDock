@@ -1,0 +1,9 @@
+# Build output (build.sh)
+build/
+
+# macOS and editors
+.DS_Store
+*.swp
+xcuserdata/
+.swiftpm/
+.build/

@@ -1,0 +1,1006 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - Axis model
+
+/// How a dock's edge maps onto the screen. Every dock lays its items out along a *main axis* (left-to-right, or
+/// top-to-bottom for left/right docks) and grows, lifts, labels and opens popovers *away* from its screen edge.
+extension DockEdge {
+    /// The screen side the bar hugs. Floating docks are laid out like bottom docks.
+    var side: Edge {
+        switch self {
+        case .bottom, .floating: return .bottom
+        case .top: return .top
+        case .left: return .leading
+        case .right: return .trailing
+        }
+    }
+    /// The side facing into the screen: icons magnify and lift towards it, labels and popovers open there.
+    var away: Edge {
+        switch side {
+        case .bottom: return .top
+        case .top: return .bottom
+        case .leading: return .trailing
+        case .trailing: return .leading
+        }
+    }
+    /// An offset of `d` points away from the screen edge (negative = towards it).
+    func awayOffset(_ d: CGFloat) -> CGSize {
+        switch side {
+        case .bottom: return CGSize(width: 0, height: -d)
+        case .top: return CGSize(width: 0, height: d)
+        case .leading: return CGSize(width: d, height: 0)
+        case .trailing: return CGSize(width: -d, height: 0)
+        }
+    }
+    /// Panel offset for a point `main` along the bar and `away` points out from the screen edge, for views placed
+    /// in a ZStack aligned with `panelAlignment`.
+    func offset(main: CGFloat, away d: CGFloat) -> CGSize {
+        let a = awayOffset(d)
+        return isVertical ? CGSize(width: a.width, height: main) : CGSize(width: main, height: a.height)
+    }
+    /// The panel corner main-axis positions are measured from, on the screen-edge side.
+    var panelAlignment: Alignment {
+        switch self {
+        case .bottom, .floating: return .bottomLeading
+        case .top, .left: return .topLeading
+        case .right: return .topTrailing
+        }
+    }
+}
+
+extension Edge {
+    var alignment: Alignment {
+        switch self {
+        case .top: return .top
+        case .bottom: return .bottom
+        case .leading: return .leading
+        case .trailing: return .trailing
+        }
+    }
+    var unitPoint: UnitPoint {
+        switch self {
+        case .top: return .top
+        case .bottom: return .bottom
+        case .leading: return .leading
+        case .trailing: return .trailing
+        }
+    }
+}
+
+// MARK: - Layout math (hover effects)
+
+struct BarLayout {
+    var scales: [CGFloat]
+    /// Where the (possibly grown) bar starts along the main axis.
+    var left: CGFloat
+    var hoveredIndex: Int?
+    /// How far each item rises away from the screen edge (Lift effect), in points.
+    var lifts: [CGFloat] = []
+    func lift(_ i: Int) -> CGFloat { i < lifts.count ? lifts[i] : 0 }
+}
+
+/// Lays the bar out along its main axis for a pointer position. The same math serves horizontal and vertical
+/// docks: `g.baseStart`, `mag.x` and the entries' `baseWidth` are all main-axis values.
+func computeLayout(entries: [DockEntry], g: DockGeometry, mag: MagState) -> BarLayout {
+    let n = entries.count
+    var centers: [CGFloat] = []
+    var x = g.baseStart + g.pad
+    for e in entries { centers.append(x + e.baseWidth / 2); x += e.baseWidth + g.spacing }
+    var flat = BarLayout(scales: Array(repeating: 1, count: n), left: g.baseStart, hoveredIndex: nil)
+    guard n > 0, mag.amount > 0 || mag.inBand else { return flat }
+    let hx = mag.x
+
+    var k = 0
+    var best = CGFloat.greatestFiniteMagnitude
+    for i in 0..<n {
+        let d = abs(hx - centers[i])
+        if d < best { best = d; k = i }
+    }
+    let hovered: Int? = mag.inBand && best <= entries[k].baseWidth / 2 + g.spacing / 2 ? k : nil
+    flat.hoveredIndex = hovered
+
+    let extra = g.magSize - g.size   // how much bigger (Wave, Zoom) or higher (Lift) the icon under the pointer gets
+    guard extra > 0.01, mag.amount > 0, g.effect != .none else { return flat }
+
+    /// 0…1: how strongly the pointer affects item `i`.
+    func weight(_ i: Int) -> CGFloat {
+        let d = abs(hx - centers[i])
+        switch g.effect {
+        case .wave, .lift:
+            let range = g.size * g.waveWidth
+            guard d < range else { return 0 }
+            return (cos(.pi * d / range) + 1) / 2
+        case .zoom:
+            // Full size while the pointer is over the icon, then handed over linearly to the neighbour across the
+            // gap. The two weights always add up to 1, so the bar's length (and position) stays put.
+            let pitch = g.size + g.spacing
+            let fade = min(pitch, max(g.spacing * 2, g.size * 0.6))
+            let full = (pitch - fade) / 2
+            return min(1, max(0, (pitch - full - d) / fade))
+        case .none:
+            return 0
+        }
+    }
+
+    if g.effect == .lift {
+        // Icons rise without growing, so the bar keeps its length and never moves.
+        flat.lifts = entries.indices.map { i in
+            entries[i].magnifies ? (extra * weight(i) * mag.amount * 2).rounded() / 2 : 0
+        }
+        return flat
+    }
+
+    let ratio = g.magSize / g.size
+    // Snap every magnified size to the retina pixel grid so icons don't wobble.
+    let scales: [CGFloat] = entries.indices.map { i in
+        guard entries[i].magnifies else { return 1 }
+        let t = weight(i)
+        guard t > 0 else { return 1 }
+        let s = 1 + (ratio - 1) * t * mag.amount
+        let w = entries[i].baseWidth
+        return ((w * s) * 2).rounded() / 2 / w
+    }
+
+    // Anchor the bar by its alignment so it only grows (symmetrically when centred) and never
+    // slides along with the cursor. The cosine weights keep the extra length nearly constant
+    // while the cursor is inside the bar, so the bar stays still.
+    let actualW = zip(entries, scales).reduce(0) { $0 + $1.0.baseWidth * $1.1 } + g.spacing * CGFloat(max(0, n - 1)) + g.pad * 2
+    var left: CGFloat
+    switch g.align {
+    case .center: left = g.baseStart + (g.baseLength - actualW) / 2
+    case .leading: left = g.baseStart
+    case .trailing: left = g.baseStart + g.baseLength - actualW
+    }
+    left = min(max(0, left), max(0, g.panelLength - actualW))
+    return BarLayout(scales: scales, left: (left * 2).rounded() / 2, hoveredIndex: hovered)
+}
+
+// MARK: - Root
+
+/// What a dock's views need: the dock's own config plus the settings shared by all docks.
+struct DockEnv: Equatable {
+    var dock: DockConfig
+    var global: DockSettings
+    var theme: Theme { dock.theme }
+    var edge: DockEdge { dock.edge }
+    var showLabels: Bool { dock.showLabels }
+    var showEdgeHint: Bool { dock.showEdgeHint }
+    var showBadges: Bool { global.showBadges }
+    var clickActiveToHide: Bool { global.clickActiveToHide }
+}
+
+struct DockRootView: View {
+    @ObservedObject var state: DockState
+    @ObservedObject var store = Store.shared
+    @ObservedObject var jiggle = JiggleMode.shared
+
+    var body: some View {
+        let s = DockEnv(dock: store.dock(state.dockID), global: store.settings)
+        let g = state.geo
+        let L = computeLayout(entries: state.entries, g: g, mag: state.mag)
+        let edge = s.edge
+        let floating = edge == .floating
+        let anim = s.dock.showAnimation
+        // Hidden: Slide moves edge docks out past the screen edge (floating docks fade with a slight shrink),
+        // Fade fades in place, Scale shrinks towards the edge while fading.
+        let slidesOut = anim == .slide && !floating
+        let away = state.visible || !slidesOut ? g.distance : -(g.barThickness + g.distance + 30)
+        let hiddenScale: CGFloat = anim == .scale ? 0.55 : (anim == .slide && floating ? 0.96 : 1)
+        let showStrip = s.global.showProfileSwitcher && s.dock.allowProfileSwitch && store.config.profiles.count > 1
+            && state.hovering && state.visible && !jiggle.active
+
+        ZStack(alignment: edge.panelAlignment) {
+            Color.clear
+            if s.showEdgeHint && !state.visible && !floating {
+                let len = min(160, g.baseLength * 0.3)
+                Capsule()
+                    .fill(s.theme.accent.color.opacity(0.7))
+                    .frame(width: g.vertical ? 4 : len, height: g.vertical ? len : 4)
+                    .frame(width: g.vertical ? nil : g.baseLength, height: g.vertical ? g.baseLength : nil)
+                    .offset(edge.offset(main: g.baseStart, away: 2))
+                    .transition(.opacity)
+            }
+            stripView(s, g: g)
+                .opacity(showStrip ? 1 : 0)
+                .allowsHitTesting(showStrip)
+            DockBar(state: state, layout: L, settings: s)
+                .scaleEffect(state.visible ? 1 : hiddenScale, anchor: edge.side.unitPoint)
+                .offset(edge.offset(main: L.left, away: away))
+                .opacity(state.visible ? 1 : 0)
+            if jiggle.active && state.visible {
+                toolbarView(s, g: g)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            }
+        }
+        .frame(width: g.panelSize.width, height: g.panelSize.height)
+        .themeScheme(s.theme)
+        .tint(s.theme.accent.color)
+        .appLocaleEnvironment()
+    }
+
+    /// Jiggle mode's toolbar: centred above the bar (below it in a top dock); beside the top end of a vertical dock.
+    @ViewBuilder private func toolbarView(_ s: DockEnv, g: DockGeometry) -> some View {
+        let bar = JiggleToolbar(state: state, settings: s)
+        let away = g.distance + g.barThickness + max(14, g.size * 0.2)
+        if g.vertical {
+            bar.offset(s.edge.offset(main: g.baseStart + 6, away: away))
+        } else {
+            bar.frame(width: max(g.baseLength, 10))
+                .offset(s.edge.offset(main: g.baseStart, away: away))
+        }
+    }
+
+    /// The profile switcher: above the magnified icons and labels of a horizontal dock; at the top end of a vertical
+    /// dock (bottom end when it is top-aligned), past the room the bar grows into, flush with the bar's edge side.
+    @ViewBuilder private func stripView(_ s: DockEnv, g: DockGeometry) -> some View {
+        let strip = ProfileStrip(theme: s.theme, dockID: state.dockID)
+        if g.vertical {
+            let growth = g.align == .center ? g.maxGrowth / 2 : g.maxGrowth
+            let wanted = s.dock.align == .leading
+                ? g.baseStart + g.baseLength + growth + 6
+                : g.baseStart - growth - 6 - g.stripHeight
+            let y = min(max(0, wanted), max(0, g.panelSize.height - g.stripHeight))
+            strip.offset(s.edge.offset(main: y, away: g.distance))
+        } else {
+            let shift = g.distance + g.barThickness + (g.magSize - g.size) + g.labelSpace - 2
+            strip
+                .frame(width: max(g.baseLength, 10))
+                .offset(s.edge.offset(main: g.baseStart, away: shift))
+        }
+    }
+}
+
+// MARK: - Bar
+
+struct DockBar: View {
+    @ObservedObject var state: DockState
+    let layout: BarLayout
+    let settings: DockEnv
+
+    var body: some View {
+        let g = state.geo
+        let edge = settings.edge
+        let side = edge.side
+        // Items stack along the main axis, aligned to the screen edge so they grow away from it.
+        let stack = g.vertical
+            ? AnyLayout(VStackLayout(alignment: side == .leading ? .leading : .trailing, spacing: g.spacing))
+            : AnyLayout(HStackLayout(alignment: side == .bottom ? .bottom : .top, spacing: g.spacing))
+        // Fixed depth: the bar's edge-side baseline never moves while icons grow or lift.
+        let depth = g.crossSize + (g.magSize - g.size) + g.pad
+        stack {
+            ForEach(Array(state.entries.enumerated()), id: \.element.id) { i, e in
+                EntryView(entry: e, scale: i < layout.scales.count ? layout.scales[i] : 1,
+                          hovered: layout.hoveredIndex == i, state: state, settings: settings, lift: layout.lift(i))
+                    // Vertical docks: items narrower than the bar sit centred across it at rest.
+                    .padding(Edge.Set(side), g.vertical ? max(0, (g.crossSize - (e.cross > 0 ? e.cross : g.size)) / 2) : 0)
+                    .zIndex(layout.hoveredIndex == i ? 1 : 0)
+            }
+        }
+        .padding(g.vertical ? .vertical : .horizontal, g.pad)
+        .padding(Edge.Set(side), g.pad)
+        .frame(width: g.vertical ? depth : nil, height: g.vertical ? nil : depth, alignment: side.alignment)
+        .background(alignment: side.alignment) {
+            ThemedBackground(theme: settings.theme, radius: min(g.barThickness * settings.theme.cornerRadius, g.barThickness / 2),
+                             vertical: g.vertical)
+                .frame(width: g.vertical ? g.barThickness : nil, height: g.vertical ? nil : g.barThickness)
+                .contentShape(Rectangle())
+                // Floating docks: drag the bar background (between icons) to move the dock.
+                .gesture(dockMoveGesture(state), including: edge == .floating ? .all : .subviews)
+                .contextMenu { DockMenuItems(dockID: state.dockID) }
+                .onDrop(of: [.fileURL, .text], delegate: BarDropDelegate(state: state))
+        }
+    }
+}
+
+// MARK: - Entries
+
+struct EntryView: View {
+    let entry: DockEntry
+    let scale: CGFloat
+    let hovered: Bool
+    @ObservedObject var state: DockState
+    let settings: DockEnv
+    /// Lift effect: how far this item rises away from the screen edge.
+    var lift: CGFloat = 0
+    @ObservedObject var running = RunningApps.shared
+
+    var body: some View {
+        switch entry.kind {
+        case .divider:
+            // Drawn automatically before apps that run but aren't pinned.
+            DividerTile(g: state.geo)
+                .contextMenu {
+                    Text("Separates running apps that aren't in the Dock")
+                    Button("Hide Apps That Aren't in the Dock") {
+                        withAnimation(.spring(duration: 0.3)) { Store.shared.updateDock(state.dockID) { $0.showRunning = false } }
+                    }
+                }
+        case .addButton:
+            AddButtonTile(state: state, settings: settings, hovered: hovered)
+        case .grip:
+            GripTile(state: state, settings: settings, hovered: hovered)
+        case .running(let app):
+            AppTile(path: app.bundleURL?.path ?? "", item: nil, app: app, scale: scale, hovered: hovered,
+                    state: state, settings: settings, lift: lift)
+                .modifier(JiggleItem(role: .running(path: app.bundleURL?.path ?? ""), state: state, settings: settings))
+                .onDrop(of: [.fileURL], delegate: ItemDropDelegate(target: nil, runningApp: app, state: state))
+        case .pinned(let item):
+            if let w = item.widget, WidgetRegistry.ownsDrag(w.rawValue) {
+                // The widget drags its own content (a file) out, so it can't be reordered by dragging.
+                pinned(item)
+                    .modifier(JiggleItem(role: .pinned(item), state: state, settings: settings))
+                    .onDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
+            } else {
+                pinned(item)
+                    .modifier(JiggleItem(role: .pinned(item), state: state, settings: settings))
+                    .onDrag {
+                        state.draggingID = item.id
+                        return NSItemProvider(object: item.id.uuidString as NSString)
+                    }
+                    .onDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pinned(_ item: DockItem) -> some View {
+        switch item.kind {
+        case .app:
+            AppTile(path: item.path ?? "", item: item, app: running.app(forPath: item.path ?? ""),
+                    scale: scale, hovered: hovered, state: state, settings: settings, lift: lift)
+        case .folder:
+            FolderTile(item: item, scale: scale, hovered: hovered, state: state, settings: settings, lift: lift)
+        case .separator:
+            DividerTile(g: state.geo)
+                .contextMenu {
+                    Button("Remove Separator") { Store.shared.remove(item.id) }
+                    DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
+                }
+        case .widget:
+            WidgetTile(item: item, scale: scale, hovered: hovered, state: state, settings: settings,
+                       tile: entry.tile, lift: lift)
+        }
+    }
+}
+
+struct DividerTile: View {
+    let g: DockGeometry
+    var body: some View {
+        let line = g.size * 0.72
+        Rectangle().fill(Color.primary.opacity(0.22))
+            .frame(width: g.vertical ? line : 1, height: g.vertical ? 1 : line)
+            .frame(width: g.vertical ? g.size : 9, height: g.vertical ? 9 : g.size)
+            // The whole 9 pt strip takes clicks, so right-click and drag-out are easy to hit.
+            .contentShape(Rectangle())
+    }
+}
+
+/// The name shown while hovering: above the icon in a bottom dock, below it in a top dock, beside it in a vertical one.
+struct HoverLabel: View {
+    let text: String
+    let edge: DockEdge
+    /// Extra distance away from the edge (follows a lifted icon).
+    var lift: CGFloat = 0
+    var body: some View {
+        let label = Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(Color.black.opacity(0.72)))
+            .fixedSize()
+        Group {
+            switch edge.away {
+            case .top: label.offset(y: -30 - lift)
+            case .bottom: label.offset(y: 30 + lift)
+            // Beside the icon: a zero-width frame on the icon's far side, with the label hanging out of it 10 pt away.
+            case .trailing: label.frame(width: 0, alignment: .leading).offset(x: 10 + lift)
+            case .leading: label.frame(width: 0, alignment: .trailing).offset(x: -10 - lift)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Marks a running app on the screen-edge side of its icon.
+struct RunningIndicator: View {
+    let style: IndicatorStyle
+    let color: Color
+    let size: CGFloat
+    let vertical: Bool
+    var body: some View {
+        switch style {
+        case .dot:
+            Circle().fill(color).frame(width: 4, height: 4)
+        case .line:
+            let len = max(10, (size * 0.32).rounded())
+            Capsule().fill(color).frame(width: vertical ? 3 : len, height: vertical ? len : 3)
+        case .glow:
+            let len = max(12, (size * 0.42).rounded())
+            Capsule().fill(color)
+                .frame(width: vertical ? 3 : len, height: vertical ? len : 3)
+                .shadow(color: color, radius: 3)
+                .shadow(color: color.opacity(0.8), radius: 7)
+        case .none:
+            EmptyView()
+        }
+    }
+}
+
+extension View {
+    func hoverLabel(_ text: String, show: Bool, edge: DockEdge, lift: CGFloat = 0) -> some View {
+        overlay(alignment: edge.away.alignment) {
+            if show { HoverLabel(text: text, edge: edge, lift: lift) }
+        }
+    }
+
+    func runningDot(_ on: Bool, g: DockGeometry, edge: DockEdge, theme: Theme, style: IndicatorStyle = .dot) -> some View {
+        overlay(alignment: edge.side.alignment) {
+            if on && style != .none {
+                RunningIndicator(style: style, color: theme.autoIndicator ? Color.primary.opacity(0.8) : theme.indicatorColor.color,
+                                 size: g.size, vertical: g.vertical)
+                    .offset(edge.awayOffset(-g.pad * 0.62))
+            }
+        }
+    }
+}
+
+// MARK: App
+
+struct AppTile: View {
+    let path: String
+    let item: DockItem?
+    let app: NSRunningApplication?
+    let scale: CGFloat
+    let hovered: Bool
+    @ObservedObject var state: DockState
+    let settings: DockEnv
+    var lift: CGFloat = 0
+    @ObservedObject var badges = BadgeMonitor.shared
+
+    private var key: String { URL(fileURLWithPath: path).standardizedFileURL.path }
+
+    var name: String {
+        if let app, let n = app.localizedName { return n }
+        var n = FileManager.default.displayName(atPath: path)
+        if n.hasSuffix(".app") { n = String(n.dropLast(4)) }
+        return n
+    }
+
+    var body: some View {
+        let g = state.geo
+        let sz = g.size * scale
+        Image(nsImage: IconCache.icon(forPath: path))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: sz, height: sz)
+            .themedIcon(settings.theme, style: item?.iconStyle ?? IconStyle())
+            .iconReflection(settings.theme.iconReflection, side: settings.edge.side, length: g.pad)
+            .overlay(alignment: .topTrailing) {
+                if settings.showBadges, let b = badges.badge(forPath: path) {
+                    BadgeView(text: b, size: sz)
+                }
+            }
+            .offset(settings.edge.awayOffset((state.bounces[key] ?? 0) + lift))
+            .runningDot(app != nil, g: g, edge: settings.edge, theme: settings.theme, style: settings.dock.indicatorStyle)
+            .hoverLabel(item?.customLabel ?? name, show: hovered && settings.showLabels && state.draggingID == nil,
+                        edge: settings.edge, lift: lift)
+            .contentShape(Rectangle())
+            .onTapGesture { open() }
+            .contextMenu { menu }
+            .windowPreview(app: app, hovered: hovered, edge: settings.edge.rawValue,
+                           enabled: settings.global.windowPreviews, delay: settings.global.windowPreviewDelay)
+    }
+
+    private func open() {
+        if settings.clickActiveToHide, let app, app.isActive { app.hide(); return }
+        if app == nil && settings.dock.bounceOnLaunch { state.bounce(path: key, times: 2) }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: cfg)
+    }
+
+    /// Short menu: only the items picked in Settings → Behaviour (default: close windows, hide, quit, keep/remove).
+    @ViewBuilder private var menu: some View {
+        let m = settings.global
+        if m.appMenuHas(.title) { Text(name); Divider() }
+        if let app {
+            if m.appMenuHas(.open) { Button("Show") { open() } }
+            if m.appMenuHas(.closeWindows) { Button("Close All Windows") { AppActions.closeAllWindows(app) } }
+            if m.appMenuHas(.hide) { Button(app.isHidden ? "Unhide" : "Hide") { _ = app.isHidden ? app.unhide() : app.hide() } }
+            if AppActions.canQuit(app) {
+                if m.appMenuHas(.quit) { Button("Quit") { app.terminate() } }
+                if m.appMenuHas(.forceQuit) { Button("Force Quit") { app.forceTerminate() } }
+            }
+        } else {
+            Button("Open") { open() }
+        }
+        if m.appMenuHas(.reveal) {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+        }
+        if m.appMenuHas(.keepRemove) {
+            Divider()
+            if let item {
+                Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
+            } else {
+                Button("Keep in Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.add(.app(path), toDock: state.dockID) } }
+            }
+        }
+        DockSubmenu(dockID: state.dockID, show: m.appMenuHas(.dockMenu))
+    }
+}
+
+struct BadgeView: View {
+    let text: String
+    let size: CGFloat
+    var body: some View {
+        let h = max(14, size * 0.36)
+        Text(text.count > 4 ? String(text.prefix(3)) + "…" : text)
+            .font(.system(size: h * 0.62, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, h * 0.28)
+            .frame(minWidth: h, minHeight: h)
+            .background(Capsule().fill(Color(red: 1, green: 0.23, blue: 0.19)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+            .fixedSize()
+            .offset(x: h * 0.3, y: -h * 0.25)
+            .allowsHitTesting(false)
+    }
+}
+
+// MARK: Folder
+
+struct FolderTile: View {
+    let item: DockItem
+    let scale: CGFloat
+    let hovered: Bool
+    @ObservedObject var state: DockState
+    let settings: DockEnv
+    var lift: CGFloat = 0
+
+    var body: some View {
+        let g = state.geo
+        let sz = g.size * scale
+        let path = item.path ?? ""
+        let pid = "folder-" + item.id.uuidString
+        Image(nsImage: IconCache.icon(forPath: path))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: sz, height: sz)
+            .themedIcon(settings.theme, style: item.iconStyle)
+            .iconReflection(settings.theme.iconReflection, side: settings.edge.side, length: g.pad)
+            .offset(settings.edge.awayOffset(lift))
+            .hoverLabel(item.customLabel ?? item.displayName,
+                        show: hovered && settings.showLabels && state.openPopover != pid && state.draggingID == nil,
+                        edge: settings.edge, lift: lift)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                state.folderContents[path] = FolderStackView.load(path)
+                state.togglePopover(pid)
+            }
+            .popover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
+                FolderStackView(path: path, close: { state.openPopover = nil }, urls: state.folderContents[path] ?? [])
+            }
+            .contextMenu {
+                Text(item.displayName)
+                Divider()
+                Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
+                DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
+            }
+    }
+}
+
+struct FolderStackView: View {
+    let path: String
+    let close: () -> Void
+    let urls: [URL]
+    private let cols = 5
+    private let cell: CGFloat = 88
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(FileManager.default.displayName(atPath: path)).font(.headline)
+                Spacer()
+                Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)); close() }
+            }
+            if urls.isEmpty {
+                Text("Folder is empty").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 6), count: cols), spacing: 10) {
+                        ForEach(urls, id: \.self) { url in
+                            Button {
+                                NSWorkspace.shared.open(url)
+                                close()
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                        .resizable().interpolation(.high).frame(width: 52, height: 52)
+                                    Text(url.lastPathComponent)
+                                        .font(.system(size: 11))
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                        .frame(width: cell - 4, height: 28, alignment: .top)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                        }
+                    }
+                }
+                .frame(height: min(420, CGFloat((urls.count + cols - 1) / cols) * 98 + 4))
+            }
+        }
+        .padding(14)
+        .frame(width: CGFloat(cols) * cell + CGFloat(cols - 1) * 6 + 28)
+    }
+
+    static func load(_ path: String) -> [URL] {
+        let url = URL(fileURLWithPath: path)
+        let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .contentModificationDateKey]
+        let list = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
+                                                                  options: [.skipsHiddenFiles])) ?? []
+        func date(_ u: URL) -> Date {
+            let v = try? u.resourceValues(forKeys: Set(keys))
+            return v?.addedToDirectoryDate ?? v?.contentModificationDate ?? .distantPast
+        }
+        return Array(list.sorted { date($0) > date($1) }.prefix(80))
+    }
+}
+
+// MARK: Add button
+
+struct AddButtonTile: View {
+    @ObservedObject var state: DockState
+    let settings: DockEnv
+    let hovered: Bool
+
+    var body: some View {
+        let g = state.geo
+        let d = g.size * 0.5
+        Image(systemName: "plus")
+            .font(.system(size: d * 0.45, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: d, height: d)
+            .background(Circle().fill(Color.primary.opacity(hovered ? 0.16 : 0.07)))
+            .frame(width: g.vertical ? g.size : g.size * 0.62, height: g.vertical ? g.size * 0.62 : g.size)
+            .hoverLabel("Add Widget or App", show: hovered && settings.showLabels, edge: settings.edge)
+            .contentShape(Rectangle())
+            .onTapGesture { state.togglePopover("add") }
+            .popover(isPresented: state.popoverBinding("add"), arrowEdge: settings.edge.away) {
+                AddPanel(dockID: state.dockID) { state.openPopover = nil }
+            }
+            .contextMenu { DockMenuItems(dockID: state.dockID) }
+    }
+}
+
+/// Widget gallery plus "add app / separator / settings" – shown from the + button and the menu bar icon.
+struct AddPanel: View {
+    let dockID: UUID
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WidgetGallery(compact: true, dockID: dockID) { close() }
+            Divider()
+            HStack {
+                Button {
+                    close()
+                    AppDelegate.shared.pickAndAdd(dock: dockID)
+                } label: { Label("Add App or Folder…", systemImage: "app.badge.plus") }
+                Button {
+                    withAnimation { Store.shared.add(.separator, toDock: dockID) }
+                } label: { Label("Separator", systemImage: "line.diagonal") }
+                Spacer()
+                Button("Settings…") {
+                    close()
+                    AppDelegate.shared.openSettings(dock: dockID)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 560)
+    }
+}
+
+/// The dock's own options as one "DockDock" submenu at the end of an item's menu (only when enabled).
+struct DockSubmenu: View {
+    let dockID: UUID
+    let show: Bool
+    var body: some View {
+        if show {
+            Divider()
+            Menu("DockDock") { DockMenuItems(dockID: dockID) }
+        }
+    }
+}
+
+// MARK: Move grip (floating docks)
+
+/// Drag that moves a floating dock. Positions come from the screen mouse location, so moving the
+/// panel under the cursor doesn't disturb the drag.
+func dockMoveGesture(_ state: DockState) -> some Gesture {
+    DragGesture(minimumDistance: 2)
+        .onChanged { _ in
+            if !state.moving { state.beginMove() }
+            state.updateMove()
+        }
+        .onEnded { _ in state.endMove() }
+}
+
+struct GripTile: View {
+    @ObservedObject var state: DockState
+    let settings: DockEnv
+    let hovered: Bool
+
+    var body: some View {
+        let g = state.geo
+        let dot = max(2.5, g.size * 0.055)
+        VStack(spacing: dot) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: dot) {
+                    Circle().frame(width: dot, height: dot)
+                    Circle().frame(width: dot, height: dot)
+                }
+            }
+        }
+        .foregroundStyle(Color.primary.opacity(hovered || state.moving ? 0.65 : 0.3))
+        .frame(width: max(12, g.size * 0.26), height: g.size)
+        .contentShape(Rectangle())
+        .hoverLabel("Drag to move the dock", show: hovered && settings.showLabels && !state.moving, edge: settings.edge)
+        .gesture(dockMoveGesture(state))
+        .contextMenu {
+            Button("Reset Position") {
+                withAnimation(.spring(duration: 0.35)) { Store.shared.updateDock(state.dockID) { $0.floatPositions = [:] } }
+            }
+            Divider()
+            DockMenuItems(dockID: state.dockID)
+        }
+    }
+}
+
+// MARK: - Drag & drop
+
+func loadURLs(_ providers: [NSItemProvider], completion: @escaping ([URL]) -> Void) {
+    let group = DispatchGroup()
+    var urls: [URL] = []
+    let lock = NSLock()
+    for p in providers where p.canLoadObject(ofClass: URL.self) {
+        group.enter()
+        _ = p.loadObject(ofClass: URL.self) { url, _ in
+            if let url { lock.lock(); urls.append(url); lock.unlock() }
+            group.leave()
+        }
+    }
+    group.notify(queue: .main) { completion(urls) }
+}
+
+/// Loads dock item ids dragged from another DockDock dock (they travel as plain text).
+func loadDraggedItemIDs(_ providers: [NSItemProvider], completion: @escaping ([UUID]) -> Void) {
+    let group = DispatchGroup()
+    var ids: [UUID] = []
+    let lock = NSLock()
+    for p in providers where p.canLoadObject(ofClass: NSString.self) {
+        group.enter()
+        _ = p.loadObject(ofClass: NSString.self) { s, _ in
+            if let s = s as? String, let id = UUID(uuidString: s) { lock.lock(); ids.append(id); lock.unlock() }
+            group.leave()
+        }
+    }
+    group.notify(queue: .main) { completion(ids) }
+}
+
+struct ItemDropDelegate: DropDelegate {
+    let target: DockItem?
+    let runningApp: NSRunningApplication?
+    let state: DockState
+
+    func validateDrop(info: DropInfo) -> Bool { true }
+
+    func dropEntered(info: DropInfo) {
+        guard let d = state.draggingID, let t = target, d != t.id else { return }
+        withAnimation(.spring(duration: 0.25)) { Store.shared.move(d, onto: t.id) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: state.draggingID != nil || !info.hasItemsConforming(to: [.fileURL]) ? .move : .copy)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        if state.draggingID != nil { state.draggingID = nil; return true }
+        let dockID = state.dockID
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else {
+            // An item dragged over from another dock.
+            let text = info.itemProviders(for: [.text])
+            guard !text.isEmpty else { return false }
+            let before = target?.id
+            loadDraggedItemIDs(text) { ids in
+                withAnimation(.spring(duration: 0.3)) {
+                    for id in ids { Store.shared.moveItem(id, toDock: dockID, before: before) }
+                }
+            }
+            return true
+        }
+        let target = self.target, runningApp = self.runningApp
+        loadURLs(providers) { urls in
+            guard !urls.isEmpty else { return }
+            let allApps = urls.allSatisfy { $0.pathExtension == "app" }
+            if let t = target {
+                if t.widget == .trash {
+                    for u in urls { try? FileManager.default.trashItem(at: u, resultingItemURL: nil) }
+                    NSSound(named: "Pop")?.play()
+                    SystemMonitor.shared.update()
+                } else if t.kind == .app, !allApps, let p = t.path {
+                    openFiles(urls, with: URL(fileURLWithPath: p))
+                } else {
+                    withAnimation(.spring(duration: 0.3)) { Store.shared.addPaths(urls, toDock: dockID, before: t.id) }
+                }
+            } else if let app = runningApp, let bundle = app.bundleURL {
+                if allApps { withAnimation { Store.shared.addPaths(urls, toDock: dockID) } } else { openFiles(urls, with: bundle) }
+            }
+        }
+        return true
+    }
+
+    private func openFiles(_ urls: [URL], with app: URL) {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: cfg)
+    }
+}
+
+struct BarDropDelegate: DropDelegate {
+    let state: DockState
+    func validateDrop(info: DropInfo) -> Bool { true }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: state.draggingID != nil || !info.hasItemsConforming(to: [.fileURL]) ? .move : .copy)
+    }
+    func performDrop(info: DropInfo) -> Bool {
+        if state.draggingID != nil { state.draggingID = nil; return true }
+        let dockID = state.dockID
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else {
+            let text = info.itemProviders(for: [.text])
+            guard !text.isEmpty else { return false }
+            loadDraggedItemIDs(text) { ids in
+                withAnimation(.spring(duration: 0.3)) {
+                    for id in ids { Store.shared.moveItem(id, toDock: dockID, before: nil) }
+                }
+            }
+            return true
+        }
+        loadURLs(providers) { urls in withAnimation(.spring(duration: 0.3)) { Store.shared.addPaths(urls, toDock: dockID) } }
+        return true
+    }
+}
+
+// MARK: - Shared context menu
+
+struct DockMenuItems: View {
+    let dockID: UUID
+    @ObservedObject var store = Store.shared
+
+    var body: some View {
+        let d = store.dock(dockID)
+        let current = store.profile(forDock: dockID).id
+        JiggleMenuButton()
+        Divider()
+        Menu("Profile") {
+            ForEach(Array(store.config.profiles.enumerated()), id: \.element.id) { i, p in
+                Button {
+                    withAnimation { store.setProfile(p.id, forDock: dockID) }
+                } label: {
+                    if p.id == current {
+                        Label("\(p.name)  (⌃⌥⌘\(i + 1))", systemImage: "checkmark")
+                    } else {
+                        Text("\(p.name)  (⌃⌥⌘\(i + 1))")
+                    }
+                }
+            }
+        }
+        Menu("Theme") {
+            ForEach(Theme.presets + store.settings.customThemes) { t in
+                Button {
+                    store.updateDock(dockID) { $0.theme = t }
+                } label: {
+                    if d.theme.id == t.id { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                }
+            }
+        }
+        Menu("Add Widget") {
+            ForEach(WidgetKind.categories, id: \.self) { cat in
+                Section(cat) {
+                    ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in
+                        Button { withAnimation { store.add(.widget(w), toDock: dockID) } } label: { Label(w.title, systemImage: w.symbol) }
+                    }
+                }
+            }
+        }
+        Button("Add App or Folder…") { AppDelegate.shared.pickAndAdd(dock: dockID) }
+        Button("Add Separator") { withAnimation { store.add(.separator, toDock: dockID) } }
+        Divider()
+        Menu("Visibility") {
+            ForEach(VisibilityMode.allCases.filter { d.edge != .floating || $0 != .autoHide }) { m in
+                Button {
+                    store.updateDock(dockID) { $0.visibility = m }
+                } label: {
+                    if d.effectiveVisibility == m { Label(m.title, systemImage: "checkmark") } else { Text(m.title) }
+                }
+            }
+        }
+        Menu("Position") {
+            ForEach(DockEdge.allCases) { e in
+                Button {
+                    store.updateDock(dockID) { $0.edge = e }
+                } label: {
+                    if d.edge == e { Label(e.title, systemImage: "checkmark") } else { Text(e.title) }
+                }
+            }
+            Divider()
+            if d.edge == .floating {
+                Button("Reset Position") {
+                    withAnimation(.spring(duration: 0.35)) { store.updateDock(dockID) { $0.floatPositions = [:] } }
+                }
+            } else {
+                ForEach(DockAlign.allCases) { a in
+                    Button {
+                        store.updateDock(dockID) { $0.align = a }
+                    } label: {
+                        if d.align == a { Label(a.title(for: d.edge), systemImage: "checkmark") } else { Text(a.title(for: d.edge)) }
+                    }
+                }
+            }
+        }
+        Menu("Docks") {
+            Section(d.name) {
+                Button("Duplicate This Dock") { store.duplicateDock(dockID) }
+                Button("Hide This Dock") { store.updateDock(dockID) { $0.enabled = false } }
+                    .disabled(store.enabledDockCount <= 1)
+            }
+            Divider()
+            Button("New Dock") {
+                let id = store.addDock()
+                AppDelegate.shared.openSettings(dock: id, page: .docks)
+            }
+            Button("Manage Docks…") { AppDelegate.shared.openSettings(dock: dockID, page: .docks) }
+        }
+        Button("Settings…") { AppDelegate.shared.openSettings(dock: dockID) }
+        Divider()
+        Button("Quit DockDock") { NSApp.terminate(nil) }
+    }
+}
+
+// MARK: - Profile strip
+
+struct ProfileStrip: View {
+    let theme: Theme
+    let dockID: UUID
+    @ObservedObject var store = Store.shared
+
+    var body: some View {
+        let current = store.profile(forDock: dockID).id
+        HStack(spacing: 3) {
+            ForEach(store.config.profiles) { p in
+                let on = p.id == current
+                Text(p.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .foregroundStyle(on ? Color.white : Color.primary)
+                    .background(Capsule().fill(on ? theme.accent.color : Color.primary.opacity(0.08)))
+                    .contentShape(Capsule())
+                    .onTapGesture { withAnimation(.spring(duration: 0.3)) { store.setProfile(p.id, forDock: dockID) } }
+            }
+        }
+        .padding(3)
+        .background(ThemedBackground(theme: theme.background == .transparent ? Theme.presets[3] : theme, radius: 14))
+        .fixedSize()
+    }
+}
