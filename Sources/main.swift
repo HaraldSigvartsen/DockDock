@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.orderedControllers.forEach { $0.notify(paths) }
         }
         if SelfTest.isRequested { SelfTest.run(self); return }
+        if ReadmeArt.isRequested { ReadmeArt.run(self); return }
         updateStatusItem()
         registerHotkeys()
         let args = CommandLine.arguments

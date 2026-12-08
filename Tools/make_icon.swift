@@ -1,205 +1,199 @@
-// Renders the DockDock app icon: two extruded 3D "D" letters standing on a glass dock shelf,
-// rendered offscreen with SceneKit and composited onto a macOS-style rounded square.
+// Renders the DockDock app icon: two glass docks – a floating one above the main one – on a deep
+// gradient squircle. The main dock's middle icon is magnified, like hovering in DockDock.
 // Usage: swift Tools/make_icon.swift out.png
 import AppKit
-import Metal
-import SceneKit
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "icon1024.png"
-let S: CGFloat = 1024
-let tileRect = CGRect(x: 100, y: 100, width: 824, height: 824)   // Apple's icon grid: 824 pt body
-let tileRadius: CGFloat = 185
+let S = 1024
+let body = CGRect(x: 100, y: 100, width: 824, height: 824)   // Apple's icon grid: 824 pt body
 
-func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
-    NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
+func c(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: a)
 }
 
-// MARK: - 3D scene
+let space = CGColorSpace(name: CGColorSpace.sRGB)!
+let ctx = CGContext(data: nil, width: S, height: S, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.setAllowsAntialiasing(true)
+ctx.setShouldAntialias(true)
+ctx.interpolationQuality = .high
 
-let scene = SCNScene()
-scene.background.contents = NSColor.clear
-
-// Soft studio environment for reflections: bright top, cool horizon, dark floor.
-let envSize = NSSize(width: 512, height: 256)
-let env = NSImage(size: envSize)
-env.lockFocus()
-NSGradient(colorsAndLocations:
-    (rgb(255, 255, 255), 0.0), (rgb(190, 205, 255), 0.35), (rgb(90, 80, 170), 0.55), (rgb(20, 16, 50), 1.0))!
-    .draw(in: NSRect(origin: .zero, size: envSize), angle: -90)
-env.unlockFocus()
-scene.lightingEnvironment.contents = env
-scene.lightingEnvironment.intensity = 1.15
-
-func pbr(_ color: NSColor, metal: CGFloat, rough: CGFloat, clearcoat: CGFloat = 0) -> SCNMaterial {
-    let m = SCNMaterial()
-    m.lightingModel = .physicallyBased
-    m.diffuse.contents = color
-    m.metalness.contents = metal
-    m.roughness.contents = rough
-    m.clearCoat.contents = clearcoat
-    m.clearCoatRoughness.contents = 0.05
-    return m
-}
-
-// Glass dock shelf
-let shelf = SCNBox(width: 4.2, height: 0.3, length: 2.0, chamferRadius: 0.15)
-let glass = pbr(rgb(34, 28, 96), metal: 0.35, rough: 0.1, clearcoat: 0.6)
-shelf.materials = [glass]
-let shelfNode = SCNNode(geometry: shelf)
-shelfNode.position = SCNVector3(0, -0.15, 0)
-scene.rootNode.addChildNode(shelfNode)
-
-// Thin glowing edge strip on the shelf's front
-let strip = SCNBox(width: 3.9, height: 0.045, length: 0.045, chamferRadius: 0.02)
-let stripMat = SCNMaterial()
-stripMat.lightingModel = .constant
-stripMat.diffuse.contents = rgb(255, 255, 255, 0.9)
-stripMat.emission.contents = rgb(200, 220, 255)
-strip.materials = [stripMat]
-let stripNode = SCNNode(geometry: strip)
-stripNode.position = SCNVector3(0, -0.01, 1.01)
-scene.rootNode.addChildNode(stripNode)
-
-// The two D's: a custom chunky "D" (rounded stem corners, half-round bowl, small counter)
-// extruded with a rounded bevel, so it reads as a solid toy-like letter even at 16 px.
-func dPath(height H: CGFloat) -> NSBezierPath {
-    let W = H * 0.9, R = H / 2, rc = H * 0.14, t = H * 0.33
-    let cx = W - R
-    let p = NSBezierPath()
-    // Outer outline (counter-clockwise)
-    p.move(to: NSPoint(x: rc, y: 0))
-    p.line(to: NSPoint(x: cx, y: 0))
-    p.appendArc(withCenter: NSPoint(x: cx, y: R), radius: R, startAngle: -90, endAngle: 90, clockwise: false)
-    p.line(to: NSPoint(x: rc, y: H))
-    p.curve(to: NSPoint(x: 0, y: H - rc), controlPoint1: NSPoint(x: rc * 0.45, y: H), controlPoint2: NSPoint(x: 0, y: H - rc * 0.45))
-    p.line(to: NSPoint(x: 0, y: rc))
-    p.curve(to: NSPoint(x: rc, y: 0), controlPoint1: NSPoint(x: 0, y: rc * 0.45), controlPoint2: NSPoint(x: rc * 0.45, y: 0))
-    p.close()
-    // Counter (clockwise, so it becomes a hole)
-    let ri = R - t
-    p.move(to: NSPoint(x: t, y: t))
-    p.line(to: NSPoint(x: t, y: H - t))
-    p.line(to: NSPoint(x: cx, y: H - t))
-    p.appendArc(withCenter: NSPoint(x: cx, y: R), radius: ri, startAngle: 90, endAngle: -90, clockwise: true)
-    p.close()
-    p.flatness = 0.005
+/// Superellipse ("squircle") like macOS icons, exponent 5.
+func squircle(_ r: CGRect, n: CGFloat = 5) -> CGPath {
+    let p = CGMutablePath()
+    let a = r.width / 2, b = r.height / 2, cx = r.midX, cy = r.midY
+    let steps = 720
+    for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps) * 2 * .pi
+        let ct = cos(t), st = sin(t)
+        let x = cx + a * (ct < 0 ? -1 : 1) * pow(abs(ct), 2 / n)
+        let y = cy + b * (st < 0 ? -1 : 1) * pow(abs(st), 2 / n)
+        i == 0 ? p.move(to: CGPoint(x: x, y: y)) : p.addLine(to: CGPoint(x: x, y: y))
+    }
+    p.closeSubpath()
     return p
 }
 
-func letterD(_ face: NSColor, _ side: NSColor) -> SCNNode {
-    let H: CGFloat = 1.95
-    let shape = SCNShape(path: dPath(height: H), extrusionDepth: 0.55)
-    shape.chamferRadius = 0.1
-    shape.chamferMode = .both
-    let profile = NSBezierPath()
-    profile.move(to: NSPoint(x: 0, y: 1))
-    profile.curve(to: NSPoint(x: 1, y: 0), controlPoint1: NSPoint(x: 0.55, y: 1), controlPoint2: NSPoint(x: 1, y: 0.55))
-    shape.chamferProfile = profile
-    let front = pbr(face, metal: 0.05, rough: 0.2, clearcoat: 1)
-    let sides = pbr(side, metal: 0.05, rough: 0.28, clearcoat: 0.7)
-    shape.materials = [front, front, sides, front, front]   // front, back, sides, chamfer front, chamfer back
-    let node = SCNNode(geometry: shape)
-    let (minB, maxB) = node.boundingBox
-    node.pivot = SCNMatrix4MakeTranslation((minB.x + maxB.x) / 2, minB.y, (minB.z + maxB.z) / 2)
-    return node
+func rounded(_ r: CGRect, _ radius: CGFloat) -> CGPath {
+    CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
 }
 
-let d1 = letterD(rgb(255, 138, 40), rgb(230, 70, 50))      // warm orange
-d1.position = SCNVector3(-0.86, 0, 0.28)
-d1.eulerAngles.y = 0.16
-scene.rootNode.addChildNode(d1)
+func linear(_ colors: [CGColor], _ locs: [CGFloat], from: CGPoint, to: CGPoint) {
+    let g = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locs)!
+    ctx.drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+}
 
-let d2 = letterD(rgb(228, 232, 255), rgb(120, 130, 240))   // pearl white with lilac sides
-d2.position = SCNVector3(0.86, 0, -0.22)
-d2.eulerAngles.y = -0.16
-scene.rootNode.addChildNode(d2)
+func radial(_ color: CGColor, at p: CGPoint, radius: CGFloat) {
+    let clear = color.copy(alpha: 0)!
+    let g = CGGradient(colorsSpace: space, colors: [color, clear] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(g, startCenter: p, startRadius: 0, endCenter: p, endRadius: radius, options: [])
+}
 
-// Lights
-let key = SCNNode()
-key.light = SCNLight()
-key.light!.type = .directional
-key.light!.intensity = 1900
-key.light!.castsShadow = true
-key.light!.shadowRadius = 14
-key.light!.shadowSampleCount = 16
-key.light!.shadowColor = NSColor(white: 0, alpha: 0.45)
-key.light!.shadowMapSize = CGSize(width: 4096, height: 4096)
-key.light!.orthographicScale = 6
-key.eulerAngles = SCNVector3(-1.05, -0.55, 0)
-scene.rootNode.addChildNode(key)
+// MARK: Body
 
-let rim = SCNNode()
-rim.light = SCNLight()
-rim.light!.type = .directional
-rim.light!.intensity = 700
-rim.light!.color = rgb(170, 190, 255)
-rim.eulerAngles = SCNVector3(-0.3, 2.6, 0)
-scene.rootNode.addChildNode(rim)
-
-let ambient = SCNNode()
-ambient.light = SCNLight()
-ambient.light!.type = .ambient
-ambient.light!.intensity = 110
-scene.rootNode.addChildNode(ambient)
-
-// Camera
-let cam = SCNNode()
-cam.camera = SCNCamera()
-cam.camera!.fieldOfView = 26
-cam.camera!.wantsHDR = false
-cam.position = SCNVector3(0, 4.6, 11.4)
-cam.look(at: SCNVector3(0, 0.72, 0))
-scene.rootNode.addChildNode(cam)
-
-let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
-renderer.scene = scene
-renderer.pointOfView = cam
-renderer.autoenablesDefaultLighting = false
-let render = renderer.snapshot(atTime: 0, with: CGSize(width: S, height: S), antialiasingMode: .multisampling4X)
-
-// MARK: - Composite
-
-let img = NSImage(size: NSSize(width: S, height: S))
-img.lockFocus()
-let ctx = NSGraphicsContext.current!.cgContext
-let body = NSBezierPath(roundedRect: tileRect, xRadius: tileRadius, yRadius: tileRadius)
-
-// Drop shadow under the tile
+let bodyPath = squircle(body)
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 34, color: NSColor(white: 0, alpha: 0.35).cgColor)
-rgb(40, 30, 90).setFill()
-body.fill()
+ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 30, color: c(0x000000, 0.35))
+ctx.addPath(bodyPath); ctx.setFillColor(c(0x1A1240)); ctx.fillPath()
 ctx.restoreGState()
 
 ctx.saveGState()
-body.addClip()
-// Background: deep indigo to electric violet, with a soft glow behind the letters.
-NSGradient(colorsAndLocations:
-    (rgb(18, 14, 52), 0.0), (rgb(52, 36, 140), 0.55), (rgb(110, 70, 230), 1.0))!
-    .draw(in: body, angle: 90)
-NSGradient(colors: [rgb(140, 170, 255, 0.55), rgb(140, 170, 255, 0)])!
-    .draw(fromCenter: NSPoint(x: 512, y: 560), radius: 0, toCenter: NSPoint(x: 512, y: 560), radius: 430, options: [])
-// Faint reflection band at the bottom (the "water" under the dock)
-NSGradient(colors: [rgb(255, 255, 255, 0), rgb(255, 255, 255, 0.07)])!
-    .draw(in: NSRect(x: 100, y: 100, width: 824, height: 260), angle: -90)
-render.draw(in: NSRect(x: 0, y: 0, width: S, height: S))
-// Glass sheen across the top
-let sheen = NSBezierPath()
-sheen.move(to: NSPoint(x: 100, y: 924))
-sheen.line(to: NSPoint(x: 924, y: 924))
-sheen.line(to: NSPoint(x: 924, y: 760))
-sheen.curve(to: NSPoint(x: 100, y: 700), controlPoint1: NSPoint(x: 640, y: 800), controlPoint2: NSPoint(x: 380, y: 690))
-sheen.close()
-NSGradient(colors: [rgb(255, 255, 255, 0.16), rgb(255, 255, 255, 0.0)])!.draw(in: sheen, angle: -90)
+ctx.addPath(bodyPath); ctx.clip()
+linear([c(0x3A1C8C), c(0x1B1250), c(0x0B0B24)], [0, 0.55, 1],
+       from: CGPoint(x: body.minX, y: body.maxY), to: CGPoint(x: body.maxX, y: body.minY))
+radial(c(0xFF3D8B, 0.55), at: CGPoint(x: 300, y: 170), radius: 560)
+radial(c(0x26D0FF, 0.42), at: CGPoint(x: 900, y: 880), radius: 560)
+radial(c(0x8B5CFF, 0.38), at: CGPoint(x: 512, y: 620), radius: 420)
+// Soft top sheen
+linear([c(0xFFFFFF, 0.16), c(0xFFFFFF, 0)], [0, 1],
+       from: CGPoint(x: 512, y: body.maxY), to: CGPoint(x: 512, y: body.maxY - 300))
 ctx.restoreGState()
 
-// Hairline edge
-let edge = NSBezierPath(roundedRect: tileRect.insetBy(dx: 1.5, dy: 1.5), xRadius: tileRadius - 1.5, yRadius: tileRadius - 1.5)
-edge.lineWidth = 3
-rgb(255, 255, 255, 0.18).setStroke()
-edge.stroke()
-img.unlockFocus()
+// Thin inner rim
+ctx.saveGState()
+ctx.addPath(bodyPath); ctx.clip()
+ctx.addPath(bodyPath); ctx.setStrokeColor(c(0xFFFFFF, 0.14)); ctx.setLineWidth(4); ctx.strokePath()
+ctx.restoreGState()
 
-let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!
+// MARK: Docks
+
+struct Tile { var size: CGFloat; var top: UInt32; var bottom: UInt32; var symbol: String?; var running: Bool }
+
+func glassBar(_ r: CGRect, radius: CGFloat) {
+    let path = rounded(r, radius)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 26, color: c(0x05030F, 0.55))
+    ctx.addPath(path); ctx.setFillColor(c(0x2A2160, 0.55)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(path); ctx.clip()
+    linear([c(0xFFFFFF, 0.30), c(0xFFFFFF, 0.10), c(0xFFFFFF, 0.06)], [0, 0.5, 1],
+           from: CGPoint(x: r.midX, y: r.maxY), to: CGPoint(x: r.midX, y: r.minY))
+    ctx.restoreGState()
+    ctx.addPath(rounded(r.insetBy(dx: 1.5, dy: 1.5), radius - 1.5))
+    ctx.setStrokeColor(c(0xFFFFFF, 0.42)); ctx.setLineWidth(3); ctx.strokePath()
+}
+
+func drawSymbol(_ name: String, in r: CGRect, weight: NSFont.Weight) {
+    let cfg = NSImage.SymbolConfiguration(pointSize: r.height * 0.5, weight: weight)
+        .applying(.init(paletteColors: [.white]))
+    guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return }
+    let s = img.size
+    let k = min(r.width * 0.56 / s.width, r.height * 0.56 / s.height)
+    let w = s.width * k, h = s.height * k
+    let dst = CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
+    var rect = NSRect(origin: .zero, size: s)
+    guard let cg = img.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: c(0x000000, 0.25))
+    ctx.draw(cg, in: dst)
+    ctx.restoreGState()
+}
+
+func drawLetter(_ text: String, in r: CGRect) {
+    let font = NSFont.systemFont(ofSize: r.height * 0.62, weight: .black)
+    let rounded = font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: font.pointSize) } ?? font
+    let attr = NSAttributedString(string: text, attributes: [.font: rounded, .foregroundColor: NSColor.white])
+    let line = CTLineCreateWithAttributedString(attr)
+    let b = CTLineGetImageBounds(line, ctx)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -4), blur: 10, color: c(0x5A0A2E, 0.45))
+    ctx.textPosition = CGPoint(x: r.midX - b.width / 2 - b.minX, y: r.midY - b.height / 2 - b.minY)
+    CTLineDraw(line, ctx)
+    ctx.restoreGState()
+}
+
+func drawTile(_ t: Tile, at origin: CGPoint, letter: String? = nil, glow: Bool = false) {
+    let r = CGRect(origin: origin, size: CGSize(width: t.size, height: t.size))
+    let radius = t.size * 0.27
+    let path = rounded(r, radius)
+    if glow {
+        ctx.saveGState()
+        radial(c(t.top, 0.55), at: CGPoint(x: r.midX, y: r.midY), radius: t.size * 0.95)
+        ctx.restoreGState()
+    }
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -t.size * 0.06), blur: t.size * 0.16, color: c(0x05030F, 0.5))
+    ctx.addPath(path); ctx.setFillColor(c(t.bottom)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(path); ctx.clip()
+    linear([c(t.top), c(t.bottom)], [0, 1], from: CGPoint(x: r.minX, y: r.maxY), to: CGPoint(x: r.maxX, y: r.minY))
+    // Glossy top half
+    linear([c(0xFFFFFF, 0.32), c(0xFFFFFF, 0)], [0, 1], from: CGPoint(x: r.midX, y: r.maxY), to: CGPoint(x: r.midX, y: r.midY))
+    ctx.restoreGState()
+    ctx.addPath(rounded(r.insetBy(dx: 1.2, dy: 1.2), radius - 1.2))
+    ctx.setStrokeColor(c(0xFFFFFF, 0.35)); ctx.setLineWidth(2.4); ctx.strokePath()
+    if let letter { drawLetter(letter, in: r) } else if let s = t.symbol { drawSymbol(s, in: r, weight: .bold) }
+}
+
+func dock(tiles: [Tile], baseY: CGFloat, centerX: CGFloat, spacing: CGFloat, pad: CGFloat, barHeight: CGFloat,
+          rest: CGFloat, letterIndex: Int? = nil) {
+    let width = tiles.reduce(0) { $0 + $1.size } + spacing * CGFloat(tiles.count - 1)
+    // The bar keeps its resting width (like DockDock: it grows around a fixed centre while magnifying).
+    let restWidth = rest * CGFloat(tiles.count) + spacing * CGFloat(tiles.count - 1) + pad * 2
+    let barW = max(restWidth, width + pad * 2)
+    let bar = CGRect(x: centerX - barW / 2, y: baseY - pad * 0.8, width: barW, height: barHeight)
+    glassBar(bar, radius: barHeight * 0.34)
+    var x = centerX - width / 2
+    let tileBase = baseY + pad * 0.15
+    for (i, t) in tiles.enumerated() {
+        drawTile(t, at: CGPoint(x: x, y: tileBase), letter: i == letterIndex ? "D" : nil, glow: i == letterIndex)
+        if t.running {
+            let d: CGFloat = max(8, rest * 0.1)
+            ctx.addEllipse(in: CGRect(x: x + t.size / 2 - d / 2, y: bar.minY + pad * 0.28, width: d, height: d))
+            ctx.setFillColor(c(0xFFFFFF, 0.9)); ctx.fillPath()
+        }
+        x += t.size + spacing
+    }
+}
+
+ctx.saveGState()
+ctx.addPath(bodyPath); ctx.clip()
+
+// Floating dock (upper, smaller)
+dock(tiles: [
+    Tile(size: 84, top: 0x5EF2C2, bottom: 0x10A37F, symbol: "leaf.fill", running: false),
+    Tile(size: 84, top: 0xFFD36E, bottom: 0xFF8A1F, symbol: "sun.max.fill", running: true),
+    Tile(size: 84, top: 0x7FB8FF, bottom: 0x3A5BFF, symbol: "cloud.fill", running: false),
+    Tile(size: 84, top: 0xC79BFF, bottom: 0x7A3CFF, symbol: "moon.stars.fill", running: true),
+], baseY: 590, centerX: 512, spacing: 20, pad: 26, barHeight: 128, rest: 84)
+
+// Main dock (lower, magnified in the middle)
+dock(tiles: [
+    Tile(size: 92, top: 0x6FE3FF, bottom: 0x1E7BFF, symbol: "message.fill", running: true),
+    Tile(size: 118, top: 0xB18CFF, bottom: 0x6A2CFF, symbol: "music.note", running: false),
+    Tile(size: 160, top: 0xFF7AB6, bottom: 0xFF4B2B, symbol: nil, running: true),
+    Tile(size: 118, top: 0xFFE07A, bottom: 0xFF9F1C, symbol: "bolt.fill", running: false),
+    Tile(size: 92, top: 0x7CF0A8, bottom: 0x14B86A, symbol: "checkmark", running: true),
+], baseY: 252, centerX: 512, spacing: 18, pad: 28, barHeight: 136, rest: 92, letterIndex: 2)
+
+ctx.restoreGState()
+
+// MARK: Write
+
+let img = ctx.makeImage()!
+let rep = NSBitmapImageRep(cgImage: img)
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
 print("wrote \(out)")

@@ -73,14 +73,14 @@ struct WidgetTile: View {
                         && (item.customLabel != nil || kind == .trash || kind == .screenshot || kind == .darkMode || kind == .clipboard
                             || kind == .volume || kind == .water || kind.spec?.hoverLabel == true),
                         edge: settings.edge, lift: lift)
-            .popover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
+            .livePopover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
                 if kind == .clipboard {
                     ClipboardPopover(close: { state.openPopover = nil })
                 } else if kind.spec?.hasPopover == true {
                     WidgetRegistry.popover(kind.rawValue, ctx: ctx(close: close))
                 }
             }
-            .contextMenu {
+            .liveContextMenu {
                 Text(kind.title)
                 Divider()
                 if WidgetRegistry.hasMenu(kind.rawValue) {

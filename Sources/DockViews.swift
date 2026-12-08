@@ -288,8 +288,8 @@ struct DockBar: View {
                 .contentShape(Rectangle())
                 // Floating docks: drag the bar background (between icons) to move the dock.
                 .gesture(dockMoveGesture(state), including: edge == .floating ? .all : .subviews)
-                .contextMenu { DockMenuItems(dockID: state.dockID) }
-                .onDrop(of: [.fileURL, .text], delegate: BarDropDelegate(state: state))
+                .liveContextMenu { DockMenuItems(dockID: state.dockID) }
+                .liveOnDrop(of: [.fileURL, .text], delegate: BarDropDelegate(state: state))
         }
     }
 }
@@ -311,7 +311,7 @@ struct EntryView: View {
         case .divider:
             // Drawn automatically before apps that run but aren't pinned.
             DividerTile(g: state.geo)
-                .contextMenu {
+                .liveContextMenu {
                     Text("Separates running apps that aren't in the Dock")
                     Button("Hide Apps That Aren't in the Dock") {
                         withAnimation(.spring(duration: 0.3)) { Store.shared.updateDock(state.dockID) { $0.showRunning = false } }
@@ -325,21 +325,21 @@ struct EntryView: View {
             AppTile(path: app.bundleURL?.path ?? "", item: nil, app: app, scale: scale, hovered: hovered,
                     state: state, settings: settings, lift: lift)
                 .modifier(JiggleItem(role: .running(path: app.bundleURL?.path ?? ""), state: state, settings: settings))
-                .onDrop(of: [.fileURL], delegate: ItemDropDelegate(target: nil, runningApp: app, state: state))
+                .liveOnDrop(of: [.fileURL], delegate: ItemDropDelegate(target: nil, runningApp: app, state: state))
         case .pinned(let item):
             if let w = item.widget, WidgetRegistry.ownsDrag(w.rawValue) {
                 // The widget drags its own content (a file) out, so it can't be reordered by dragging.
                 pinned(item)
                     .modifier(JiggleItem(role: .pinned(item), state: state, settings: settings))
-                    .onDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
+                    .liveOnDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
             } else {
                 pinned(item)
                     .modifier(JiggleItem(role: .pinned(item), state: state, settings: settings))
-                    .onDrag {
+                    .liveOnDrag {
                         state.draggingID = item.id
                         return NSItemProvider(object: item.id.uuidString as NSString)
                     }
-                    .onDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
+                    .liveOnDrop(of: [.fileURL, .text], delegate: ItemDropDelegate(target: item, runningApp: nil, state: state))
             }
         }
     }
@@ -354,7 +354,7 @@ struct EntryView: View {
             FolderTile(item: item, scale: scale, hovered: hovered, state: state, settings: settings, lift: lift)
         case .separator:
             DividerTile(g: state.geo)
-                .contextMenu {
+                .liveContextMenu {
                     Button("Remove Separator") { Store.shared.remove(item.id) }
                     DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
                 }
@@ -488,9 +488,9 @@ struct AppTile: View {
                         edge: settings.edge, lift: lift)
             .contentShape(Rectangle())
             .onTapGesture { open() }
-            .contextMenu { menu }
-            .windowPreview(app: app, hovered: hovered, edge: settings.edge.rawValue,
-                           enabled: settings.global.windowPreviews, delay: settings.global.windowPreviewDelay)
+            .liveContextMenu { menu }
+            .liveWindowPreview(app: app, hovered: hovered, edge: settings.edge.rawValue,
+                               enabled: settings.global.windowPreviews, delay: settings.global.windowPreviewDelay)
     }
 
     private func open() {
@@ -581,10 +581,10 @@ struct FolderTile: View {
                 state.folderContents[path] = FolderStackView.load(path)
                 state.togglePopover(pid)
             }
-            .popover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
+            .livePopover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
                 FolderStackView(path: path, close: { state.openPopover = nil }, urls: state.folderContents[path] ?? [])
             }
-            .contextMenu {
+            .liveContextMenu {
                 Text(item.displayName)
                 Divider()
                 Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
@@ -631,7 +631,7 @@ struct FolderStackView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                            .liveOnDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                         }
                     }
                 }
@@ -674,10 +674,10 @@ struct AddButtonTile: View {
             .hoverLabel("Add Widget or App", show: hovered && settings.showLabels, edge: settings.edge)
             .contentShape(Rectangle())
             .onTapGesture { state.togglePopover("add") }
-            .popover(isPresented: state.popoverBinding("add"), arrowEdge: settings.edge.away) {
+            .livePopover(isPresented: state.popoverBinding("add"), arrowEdge: settings.edge.away) {
                 AddPanel(dockID: state.dockID) { state.openPopover = nil }
             }
-            .contextMenu { DockMenuItems(dockID: state.dockID) }
+            .liveContextMenu { DockMenuItems(dockID: state.dockID) }
     }
 }
 
@@ -756,7 +756,7 @@ struct GripTile: View {
         .contentShape(Rectangle())
         .hoverLabel("Drag to move the dock", show: hovered && settings.showLabels && !state.moving, edge: settings.edge)
         .gesture(dockMoveGesture(state))
-        .contextMenu {
+        .liveContextMenu {
             Button("Reset Position") {
                 withAnimation(.spring(duration: 0.35)) { Store.shared.updateDock(state.dockID) { $0.floatPositions = [:] } }
             }

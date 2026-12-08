@@ -91,6 +91,11 @@ final class NowPlayingModel: ObservableObject {
         }
     }
 
+    /// A made-up track for README images (`--snapshot-readme`); polling is off in tool runs.
+    func showSample(title: String, artist: String) {
+        track = Track(title: title, artist: artist, playing: true, player: .music)
+    }
+
     /// "playpause", "next track" or "previous track", sent to the player that is showing.
     func send(_ command: String) {
         guard let p = track?.player ?? [Player.spotify, .music].first(where: \.isRunning), p.isRunning else { return }

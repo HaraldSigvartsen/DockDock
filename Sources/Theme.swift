@@ -245,6 +245,12 @@ struct ThemedBackground: View {
 
     @ViewBuilder private func fill(_ shape: RoundedRectangle) -> some View {
         switch theme.background {
+        case .liquidGlass where OffscreenRender.active, .glass where OffscreenRender.active:
+            // ImageRenderer can't draw blur: a light frosted stand-in for README images.
+            shape.fill(Color.white.opacity(0.16))
+                .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04)],
+                                                   startPoint: .top, endPoint: .bottom)))
+                .overlay(shape.fill(theme.color1.color))
         case .liquidGlass:
             if #available(macOS 26.0, *) {
                 Color.clear.glassEffect(theme.color1.a > 0.01 ? .regular.tint(theme.color1.color) : .regular, in: shape)

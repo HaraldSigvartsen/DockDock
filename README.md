@@ -1,50 +1,113 @@
-# DockDock
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="DockDock app icon">
+</p>
 
-A customizable dock for macOS, written in Swift and SwiftUI. Run one or more docks on any screen edge, or
-floating anywhere, and fill them with apps, folders and widgets.
+<h1 align="center">DockDock</h1>
 
-DockDock is an independent project and is not affiliated with Apple.
+<p align="center">
+  <b>Docks that work the way you do.</b><br>
+  A free, open-source dock for macOS. Run several docks at once, on any screen edge or floating anywhere,<br>
+  and fill them with apps, folders and more than 50 widgets.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/HaraldSigvartsen/DockDock/releases/latest"><img src="https://img.shields.io/github/v/release/HaraldSigvartsen/DockDock?style=flat-square&color=8b5cf6&label=download" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-1f2937?style=flat-square&logo=apple&logoColor=white" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Apple%20silicon-arm64-1f2937?style=flat-square" alt="Apple silicon">
+  <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift and SwiftUI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license"></a>
+</p>
 
-- **Several docks at once.** Each dock has its own position (bottom, top, left, right or floating), display,
-  size, theme and content. A Dock Map in Settings shows every dock on a map of your screens.
-- **Profiles.** Switch what a dock shows, for example Work and Focus, from the menu, by scrolling on the dock
-  or with ⌃⌥⌘1–9.
-- **Widgets.** More than 50, in these groups: Time & Calendar, Productivity, Controls, Mac, Files & Content, and
-  Work & AI. They include Next Meeting, Weather, Now Playing (Music and Spotify), To-Do, Reminders, Snippets,
-  AI Agents and many more.
-- **Looks.** Themes with glass and colour backgrounds, icon styles, magnification effects (wave, zoom, lift),
-  labels, indicators and bounce.
-- **Running apps.** Running apps, badges and window previews on hover.
-- **Editing.** An Edit Dock page in Settings, and an on-screen edit mode (⌃⌥⌘E) where you drag items to
-  rearrange them.
-- **Replacing the macOS Dock (optional).** DockDock can hide the macOS Dock and brings it back when you turn
-  the option off or quit.
+<p align="center">
+  <a href="https://github.com/HaraldSigvartsen/DockDock/releases/latest"><b>Download</b></a> ·
+  <a href="#-widgets">Widgets</a> ·
+  <a href="#-themes">Themes</a> ·
+  <a href="#-install">Install</a> ·
+  <a href="#-build-from-source">Build from source</a>
+</p>
 
-## Requirements
+<br>
 
-- macOS 14 Sonoma or later on Apple silicon (`build.sh` builds for arm64).
-- Xcode Command Line Tools. You don't need the full Xcode:
+![A Mac desktop with three DockDock docks: a glass dock at the bottom with the Music icon magnified, a widget dock on the right edge and a floating dock in the top left](docs/images/hero.jpg)
 
-  ```bash
-  xcode-select --install
-  ```
+## ✨ Highlights
 
-## Build and run
+| | |
+| --- | --- |
+| 🧩 **Several docks at once** | Put a dock on the bottom, top, left or right edge, or let it float anywhere. Each dock has its own display, size, theme and content. |
+| 🎛️ **More than 50 widgets** | Clocks, calendars, Now Playing, battery, CPU and RAM, to-dos, timers, AI apps, quick controls and more. They live right in the dock. |
+| 🎨 **Themes** | Liquid Glass, Midnight, Neon, Fjord, Sunset, Paper and others, or build your own from colours, glass, borders and icon styles. |
+| 🔍 **Magnification that feels right** | Choose a wave, zoom or lift effect and set its width and speed. The dock grows around a fixed centre, so it never slides away from your pointer. |
+| 🗂️ **Profiles** | Switch what a dock shows (for example Work, Focus or Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
+| 🪟 **Window previews and badges** | Hover over a running app to see its windows. Badges from your apps show up on their icons. |
+| ✏️ **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock, or use the Edit Dock page and the Dock Map in Settings. |
+| 🫥 **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock and brings it back when you turn the option off or quit. |
+
+## 🎛️ Widgets
+
+![Three rows of DockDock widgets: clocks, a month calendar, time zones and sun times; Now Playing, battery, CPU and RAM, storage, uptime, volume and dark mode; Pomodoro, timer, stopwatch, water, to-do, calculator and day progress](docs/images/widgets.jpg)
+
+Add a widget from the menu bar icon, from Settings → Widgets, or by right-clicking a dock. Many widgets open a
+popover with more detail when you click them.
+
+| | Widgets |
+| --- | --- |
+| 🕒 **Time & Calendar** | Clock · Analog Clock · Flip Clock · World Clock · Time Zones · Date · Month Calendar · Next Meeting · Weather · Sun Times · Timer · Countdown · Progress |
+| ✅ **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Quote of the Day · Crypto Ticker |
+| 🎚️ **Controls** | Volume · Dark Mode · Keep Awake · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions |
+| 💻 **Mac** | Now Playing · Battery · CPU & RAM · Storage · Network · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
+| 📁 **Files & Content** | Trash · Clipboard · File Shelf · Recent File · Emoji · Converter · QR Code |
+| 🤖 **Work & AI** | Outlook · AI Agents (your AI apps in one tile) · Ask AI |
+
+## 🎨 Themes
+
+![The same dock in six themes: Liquid Glass, Midnight, Neon, Fjord, Sunset and Paper](docs/images/themes.jpg)
+
+Every dock has its own theme. Start from a preset and change the background, colours, border, corner radius,
+icon style (original, tinted or monochrome), icon shape, shadow and reflection.
+
+## 📦 Install
+
+1. Download `DockDock-<version>.zip` from the [latest release](https://github.com/HaraldSigvartsen/DockDock/releases/latest).
+2. Unzip it and move **DockDock.app** to your Applications folder.
+3. Open it. DockDock isn't notarized by Apple, so macOS stops it the first time. Open
+   **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You can also clear the
+   quarantine flag in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/DockDock.app
+   ```
+
+DockDock needs macOS 14 Sonoma or later on a Mac with Apple silicon.
+
+## 🛠️ Build from source
+
+You only need the Xcode Command Line Tools, not the full Xcode:
+
+```bash
+xcode-select --install
+```
+
+Then build and run:
 
 ```bash
 ./build.sh
 open build/DockDock.app
 ```
 
-To keep it, copy `build/DockDock.app` to `/Applications` or `~/Applications`.
+`build.sh` signs the app ad hoc. macOS ties permissions to an app's signature, so after each rebuild it may ask
+for permissions again. To avoid that, sign with a code-signing certificate of your own: replace `--sign -` in
+`build.sh` with the certificate's name.
 
-`build.sh` signs the app ad hoc. macOS ties permissions to an app's signature, so after each rebuild macOS may
-ask for permissions again. To avoid that, sign with a code-signing certificate of your own: replace
-`--sign -` in `build.sh` with the certificate's name.
+## ⌨️ Keyboard shortcuts
 
-## Permissions
+| Shortcut | Action |
+| --- | --- |
+| <kbd>⌃⌥⌘D</kbd> | Show or hide all docks |
+| <kbd>⌃⌥⌘E</kbd> | Turn edit mode on or off |
+| <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd> | Switch profile in the dock under the pointer (or the first dock) |
+
+## 🔐 Permissions
 
 Each permission is needed only for the features next to it. You can decline any of them, and the rest of
 DockDock keeps working.
@@ -58,12 +121,13 @@ DockDock keeps working.
 | Automation (Finder, System Events, Music, Spotify) | Trash, volume, dark mode and Now Playing |
 | Desktop, Documents and Downloads folders | Showing the contents of folders you add to a dock |
 
-The Next Meeting widget reads the calendars that macOS knows about. To see Outlook or Exchange meetings, add
-the account under System Settings → Internet Accounts with Calendars turned on.
+> [!TIP]
+> The Next Meeting widget reads the calendars macOS knows about. To see Outlook or Exchange meetings, add the
+> account under **System Settings → Internet Accounts** with Calendars turned on.
 
-## Replacing the macOS Dock
+## 🫥 Replacing the macOS Dock
 
-When “Replace the macOS Dock” is on, DockDock sets the macOS Dock to auto-hide with a very long delay. It puts
+When **Replace the macOS Dock** is on, DockDock sets the macOS Dock to auto-hide with a very long delay. It puts
 your earlier settings back when you turn the option off or quit DockDock. If DockDock ever stops without
 restoring them, for example after a crash, run:
 
@@ -71,39 +135,35 @@ restoring them, for example after a crash, run:
 defaults delete com.apple.dock autohide-delay; killall Dock
 ```
 
-If you normally keep the macOS Dock visible, also turn off “Automatically hide and show the Dock” in
+If you normally keep the macOS Dock visible, also turn off **Automatically hide and show the Dock** in
 System Settings → Desktop & Dock.
 
-## Keyboard shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| ⌃⌥⌘D | Show or hide all docks |
-| ⌃⌥⌘E | Turn edit mode on or off |
-| ⌃⌥⌘1–9 | Switch profile in the dock under the pointer (or the first dock) |
-
-## Settings and data
-
-Settings are stored in `~/Library/Application Support/DockDock/config.json`.
-
-## Development
+## 🧑‍💻 Development
 
 - `Sources/` holds the app. `Sources/Widgets/` holds the add-on widgets, which are registered in
   `Sources/Widgets/WidgetRegistry.swift`.
 - `Tools/make_icon.swift` draws the app icon during the build.
-- Self-test: runs the dock, profile, layout and widget checks against a throwaway settings folder, prints each
-  result and exits with 0 or 1. It never changes the macOS Dock.
+- Settings are stored in `~/Library/Application Support/DockDock/config.json`.
+- **Self-test.** Runs the dock, profile, layout and widget checks against a throwaway settings folder, prints
+  each result and exits with 0 or 1. It never changes the macOS Dock.
 
   ```bash
   DOCKDOCK_SUPPORT_DIR="$(mktemp -d)" build/DockDock.app/Contents/MacOS/DockDock --selftest
   ```
 
-- Snapshots render a dock or a settings page to a PNG without capturing the screen:
-  `--snapshot <png> [hoverFraction] [dockIndex]` and `--snapshot-settings <png> <page> [dockIndex]`.
-  Settings pages: docks, editor, theme, dock, content, widgets, behavior, shortcuts and about.
+- **README images.** The pictures above are rendered by DockDock itself from a demo setup with Apple's own
+  apps. To render them again:
 
-Planned work is listed in [BACKLOG.md](BACKLOG.md).
+  ```bash
+  DOCKDOCK_SUPPORT_DIR="$(mktemp -d)" build/DockDock.app/Contents/MacOS/DockDock --snapshot-readme docs/images
+  ```
 
-## License
+- **Snapshots.** `--snapshot <png> [hoverFraction] [dockIndex]` renders a dock, and
+  `--snapshot-settings <png> <page> [dockIndex]` renders a settings page. The pages are docks, editor, theme,
+  dock, content, widgets, behavior, shortcuts and about.
 
-MIT. See [LICENSE](LICENSE).
+Planned work is listed in [BACKLOG.md](BACKLOG.md). Issues and pull requests are welcome.
+
+## 📄 License
+
+MIT. See [LICENSE](LICENSE). DockDock is an independent project and is not affiliated with Apple.
