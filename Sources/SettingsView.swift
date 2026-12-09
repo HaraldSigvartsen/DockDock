@@ -108,24 +108,6 @@ private extension Store {
         Binding(get: { self.dock(id)[keyPath: kp] },
                 set: { v in self.updateDock(id) { $0[keyPath: kp] = v } })
     }
-
-    /// Editing a theme field turns a preset into an "edited" copy so presets stay pristine.
-    func themeBinding<T>(_ id: UUID, _ kp: WritableKeyPath<Theme, T>) -> Binding<T> {
-        Binding(get: { self.dock(id).theme[keyPath: kp] },
-                set: { v in
-                    self.updateDock(id) { d in
-                        var t = d.theme
-                        if t.isPreset { t.id = "edited." + UUID().uuidString; t.name += " (edited)" }
-                        t[keyPath: kp] = v
-                        d.theme = t
-                    }
-                })
-    }
-
-    func themeColor(_ id: UUID, _ kp: WritableKeyPath<Theme, RGBA>) -> Binding<Color> {
-        let b = themeBinding(id, kp)
-        return Binding(get: { b.wrappedValue.color }, set: { b.wrappedValue = RGBA($0) })
-    }
 }
 
 // MARK: - Shell
@@ -411,6 +393,7 @@ struct DockPreview: View {
         stack {
             ForEach(Array(shown.enumerated()), id: \.offset) { i, item in
                 ItemGlyph(item: item, size: icon, theme: theme, vertical: vertical)
+                    .iconReflection(theme.iconReflection && item.kind != .separator, side: edge.side, length: 6)
                     .overlay(alignment: edge.side.alignment) {
                         if i % 3 == 0 && item.kind == .app && style != .none {
                             RunningIndicator(style: style,
@@ -657,14 +640,24 @@ struct DockCard: View {
 
 // MARK: - Theme page
 
+/// The Theme page's transient state (an open editor, the last message, a file hovering over the page).
+final class ThemePageState: ObservableObject {
+    static let shared = ThemePageState()
+    @Published var editing: ThemeEditSession?
+    @Published var dropTargeted = false
+    @Published var status: String?
+}
+
 struct ThemePage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var nav = SettingsNav.shared
+    @ObservedObject var page = ThemePageState.shared
 
     var body: some View {
         let id = nav.dock
         let d = store.dock(id)
         let t = d.theme
+        let custom = store.customTheme(t.id) != nil
         VStack(alignment: .leading, spacing: 22) {
             // Hero preview
             ZStack {
@@ -680,144 +673,116 @@ struct ThemePage: View {
                     .padding(12)
             }
 
-            // Presets
+            // Themes: presets, then your own
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(text: "Preset Themes")
+                SectionHeader(text: "Themes")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-                    ForEach(Theme.presets + store.settings.customThemes) { p in
+                    ForEach(store.allThemes) { p in
                         presetCard(p, selected: p.id == t.id, dock: id)
                     }
                 }
-            }
-
-            Card(title: "Background") {
-                Row(title: "Type") {
-                    Picker("", selection: store.themeBinding(id, \.background)) {
-                        ForEach(BackgroundKind.allCases) { Text($0.title).tag($0) }
-                    }.labelsHidden().frame(width: 200)
+                HStack(spacing: 8) {
+                    Button { page.editing = .new(from: t, store: store) } label: { Label("New Theme", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                    Button("Edit…") { page.editing = .edit(t, store: store) }
+                        .disabled(t.isPreset)
+                        .help(t.isPreset ? "Built-in themes can't be edited. Duplicate it or start a New Theme." : "Open the theme editor")
+                    Button("Duplicate") { duplicate(t, dock: id) }
+                    Button("Export…") { if let m = ThemeFiles.export(t) { page.status = m } }
+                    Button("Import…") { importFiles(ThemeFiles.chooseImports(), dock: id) }
+                    Menu {
+                        Button("Rename…") { rename(t) }.disabled(!custom)
+                        Button("Delete…", role: .destructive) { delete(t) }.disabled(!custom)
+                        if store.config.docks.count > 1 {
+                            Divider()
+                            Button("Apply to All Docks") {
+                                var c = store.config
+                                for i in c.docks.indices { c.docks[i].theme = t }
+                                store.config = c
+                            }
+                        }
+                    } label: { Text("More") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                    Spacer()
                 }
-                if t.background != .transparent {
-                    Row(title: t.background == .gradient ? "Color 1" : (t.background == .solid ? "Color" : "Tint"),
-                        subtitle: t.background == .liquidGlass || t.background == .glass ? "Lower the opacity for a subtler tint" : nil) {
-                        ColorPicker("", selection: store.themeColor(id, \.color1), supportsOpacity: true).labelsHidden()
-                    }
-                }
-                if t.background == .gradient {
-                    Row(title: "Color 2") {
-                        ColorPicker("", selection: store.themeColor(id, \.color2), supportsOpacity: true).labelsHidden()
-                    }
-                }
-                Row(title: "Text and symbols", last: true) {
-                    Picker("", selection: store.themeBinding(id, \.text)) {
-                        ForEach(TextScheme.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 200)
-                }
-            }
-
-            Card(title: "Border & Shape") {
-                Row(title: "Border", subtitle: "A thin outline around the Dock") {
-                    Toggle("", isOn: store.themeBinding(id, \.showBorder)).labelsHidden().toggleStyle(.switch)
-                }
-                if t.showBorder {
-                    Row(title: "Border color") {
-                        ColorPicker("", selection: store.themeColor(id, \.borderColor), supportsOpacity: true).labelsHidden()
-                    }
-                    SliderRow(title: "Border width", value: store.themeBinding(id, \.borderWidth), range: 0...4, step: 0.5,
-                              format: { String(format: "%.1f pt", $0) })
-                }
-                SliderRow(title: "Corner radius", value: store.themeBinding(id, \.cornerRadius), range: 0...0.5, step: 0.02,
-                          format: { "\(Int($0 * 200)) %" }, subtitle: "0 % is square, 100 % fully rounded ends")
-                Row(title: "Shadow", subtitle: "A soft shadow under the Dock", last: true) {
-                    Toggle("", isOn: store.themeBinding(id, \.shadow)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-
-            Card(title: "Icons") {
-                Row(title: "Style") {
-                    Picker("", selection: store.themeBinding(id, \.iconMode)) {
-                        ForEach(IconMode.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 260)
-                }
-                if t.iconMode == .tinted {
-                    Row(title: "Icon color") {
-                        ColorPicker("", selection: store.themeColor(id, \.iconTint), supportsOpacity: false).labelsHidden()
-                    }
-                }
-                SliderRow(title: "Saturation", value: store.themeBinding(id, \.iconSaturation), range: 0...2, step: 0.05,
-                          format: { "\(Int(($0 * 100).rounded())) %" }, subtitle: "Applied on top of the style. 100 % leaves colors unchanged")
-                SliderRow(title: "Brightness", value: store.themeBinding(id, \.iconBrightness), range: -0.5...0.5, step: 0.02,
-                          format: { v in let p = Int((v * 100).rounded()); return p > 0 ? "+\(p) %" : "\(p) %" })
-                SliderRow(title: "Opacity", value: store.themeBinding(id, \.iconOpacity), range: 0.3...1, step: 0.05,
-                          format: { "\(Int($0 * 100)) %" })
-                Row(title: "Shape", subtitle: "Give every icon the same outline") {
-                    Picker("", selection: store.themeBinding(id, \.iconShape)) {
-                        ForEach(IconShape.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                }
-                Row(title: "Shadow", subtitle: t.iconShadowStyle == .glow ? "Glows in the accent color" : nil) {
-                    Picker("", selection: store.themeBinding(id, \.iconShadowStyle)) {
-                        ForEach(IconShadowStyle.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 260)
-                }
-                Row(title: "Reflection", subtitle: "A faint mirror image on the bar, towards the screen edge", last: true) {
-                    Toggle("", isOn: store.themeBinding(id, \.iconReflection)).labelsHidden().toggleStyle(.switch)
-                }
+                Text(page.status ?? "New Theme starts from the selected theme. Drop a .\(ThemeLibrary.fileExtension) file here to import it.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Card(title: "Running Indicator") {
-                Row(title: "Style", subtitle: "Marks apps that are open, on the screen-edge side of the icon",
-                    last: d.indicatorStyle == .none) {
+                Row(title: "Style", subtitle: "Marks apps that are open, on the screen-edge side of the icon. Its color is part of the theme",
+                    last: true) {
                     Picker("", selection: store.dockBinding(id, \.indicatorStyle)) {
                         ForEach(IndicatorStyle.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
                 }
-                if d.indicatorStyle != .none {
-                    Row(title: "Automatic color", subtitle: "Follows the light or dark text color", last: t.autoIndicator) {
-                        Toggle("", isOn: store.themeBinding(id, \.autoIndicator)).labelsHidden().toggleStyle(.switch)
-                    }
-                    if !t.autoIndicator {
-                        Row(title: "Color", last: true) {
-                            ColorPicker("", selection: store.themeColor(id, \.indicatorColor), supportsOpacity: true).labelsHidden()
-                        }
-                    }
-                }
-            }
-
-            Card(title: "Colors") {
-                Row(title: "Accent color", subtitle: "Profile switcher, widgets and highlights") {
-                    ColorPicker("", selection: store.themeColor(id, \.accent), supportsOpacity: false).labelsHidden()
-                }
-                Row(title: "Background behind widgets", last: true) {
-                    Toggle("", isOn: store.themeBinding(id, \.tileBackgrounds)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-
-            HStack {
-                Button {
-                    if let name = promptText("Save Theme", message: "Give the theme a name.", value: t.isPreset ? t.name + " 2" : t.name.replacingOccurrences(of: " (edited)", with: "").replacingOccurrences(of: " (endret)", with: "")) {
-                        var n = t
-                        n.id = UUID().uuidString
-                        n.name = name
-                        store.config.settings.customThemes.append(n)
-                        store.updateDock(id) { $0.theme = n }
-                    }
-                } label: { Label("Save as Custom Theme…", systemImage: "square.and.arrow.down") }
-                if store.settings.customThemes.contains(where: { $0.id == t.id }) {
-                    Button(role: .destructive) {
-                        store.config.settings.customThemes.removeAll { $0.id == t.id }
-                        store.updateDock(id) { $0.theme = Theme.presets[0] }
-                    } label: { Label("Delete Theme", systemImage: "trash") }
-                }
-                if store.config.docks.count > 1 {
-                    Button {
-                        var c = store.config
-                        for i in c.docks.indices { c.docks[i].theme = t }
-                        store.config = c
-                    } label: { Label("Apply to All Docks", systemImage: "square.stack.3d.down.forward") }
-                }
-                Spacer()
             }
         }
+        .overlay {
+            if page.dropTargeted {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(t.accent.color.opacity(0.08))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(t.accent.color, style: StrokeStyle(lineWidth: 2, dash: [8, 5])))
+                    .overlay(Text("Drop to import theme").font(.system(size: 15, weight: .semibold)).foregroundStyle(t.accent.color))
+                    .padding(-8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $page.dropTargeted) { providers in
+            var urls: [URL] = []
+            let group = DispatchGroup()
+            for p in providers {
+                group.enter()
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    DispatchQueue.main.async {
+                        if let url { urls.append(url) }
+                        group.leave()
+                    }
+                }
+            }
+            group.notify(queue: .main) { importFiles(urls, dock: id) }
+            return true
+        }
+        .sheet(item: $page.editing) { s in
+            ThemeEditorView(session: s, dockID: id) { saved in
+                page.editing = nil
+                if let saved { page.status = "Saved “\(saved.name)”" }
+            }
+        }
+    }
+
+    private func duplicate(_ t: Theme, dock id: UUID) {
+        let n = store.duplicateTheme(t, applyTo: id)
+        page.status = "Created “\(n.name)”"
+    }
+
+    private func rename(_ t: Theme) {
+        guard let name = promptText("Rename Theme", message: "Give the theme a new name.", value: t.name) else { return }
+        store.renameTheme(t.id, to: name)
+    }
+
+    private func delete(_ t: Theme) {
+        let using = store.config.docks.filter { $0.theme.id == t.id }.count
+        if ThemeFiles.confirmDelete(t, docksUsing: using) {
+            store.deleteTheme(t.id)
+            page.status = "Deleted “\(t.name)”"
+        }
+    }
+
+    /// Imports each file as a new theme (never over an existing one) and switches the dock to the last good one.
+    private func importFiles(_ urls: [URL], dock id: UUID) {
+        var done: [Theme] = []
+        var failures: [String] = []
+        for u in urls {
+            switch store.importTheme(at: u, applyTo: nil) {
+            case .success(let t): done.append(t)
+            case .failure(let e): failures.append("\(u.lastPathComponent): \(e.localizedDescription)")
+            }
+        }
+        if let last = done.last { store.updateDock(id) { $0.theme = last } }
+        if !done.isEmpty { page.status = done.count == 1 ? "Imported “\(done[0].name)”" : "Imported \(done.count) themes" }
+        if !failures.isEmpty { ThemeFiles.warn("Couldn't import", failures.joined(separator: "\n")) }
     }
 
     private func presetCard(_ p: Theme, selected: Bool, dock id: UUID) -> some View {
@@ -844,6 +809,16 @@ struct ThemePage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .liveContextMenu {
+            if !p.isPreset { Button("Edit…") { page.editing = .edit(p, store: store) } }
+            Button("Duplicate") { duplicate(p, dock: id) }
+            Button("Export…") { if let m = ThemeFiles.export(p) { page.status = m } }
+            if store.customTheme(p.id) != nil {
+                Button("Rename…") { rename(p) }
+                Divider()
+                Button("Delete…", role: .destructive) { delete(p) }
+            }
+        }
     }
 }
 

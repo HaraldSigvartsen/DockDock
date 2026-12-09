@@ -375,6 +375,7 @@ enum SelfTest {
             SelfTestStacks.run(check)
             SelfTestKeyboard.run(check)
             SelfTestPreviews.run(check)
+            SelfTestThemes.run(check)
             SelfTestIntellihide.run(check)
             SelfTestPerf.run(check)
             SelfTestOnboarding.run(check)

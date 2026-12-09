@@ -195,6 +195,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let j = args.firstIndex(of: "--category"), j + 1 < args.count { DEModel.shared.category = args[j + 1] }
         let docks = Store.shared.config.docks
         if let i = dockIndex, i < docks.count { SettingsNav.shared.selectedDock = docks[i].id }
+        NSApp.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
+        if page == "themeeditor" {
+            let w = PreviewWallpaper(rawValue: args.last(where: { PreviewWallpaper(rawValue: $0) != nil }) ?? "") ?? .colorful
+            ThemeEditorView.writeSnapshot(to: path, wallpaper: w)
+            NSApp.terminate(nil)
+            return
+        }
         let view = SettingsView(snapshot: true).background(Color(nsColor: .windowBackgroundColor))
         let r = ImageRenderer(content: view)
         r.scale = 1.5

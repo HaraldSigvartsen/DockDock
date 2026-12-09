@@ -27,7 +27,7 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 - [ ] Widget gallery with live previews and per-widget settings. L
 - [ ] 20 more widgets: CPU temperature, Music queue, screen recorder, Focus mode, Wi-Fi, VPN … L
-- [ ] Theme and dock import/export as a file. M
+- [ ] Dock import/export as a file (themes are done). M
 - [ ] Scripted widgets (manifest plus script or Shortcut). L
 - [ ] Developer ID signing and notarization (needs a paid Apple developer account; Harald's call).
 - [ ] Per-display and per-Space profiles. L
@@ -39,4 +39,5 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 ## Done
 
+- Theme editor: New Theme with live preview over three desktops, every theme setting in one editor, duplicate/rename/delete, export and import as `.dockdocktheme`, drop a file on the Theme page. Built-in themes are read-only (duplicate them). Agent `themes`.
 - 2.3: updater with notification and red dot. 2.2: macOS-style menus, tidy Settings. See CHANGELOG.md.
