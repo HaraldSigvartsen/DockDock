@@ -304,6 +304,7 @@ final class DockController: NSObject {
     // MARK: Screen & layout
 
     func relayout() {
+        defer { WindowClearance.shared.docksChanged() }
         let d = dock
         let store = Store.shared
         let target = d.screenMode == .pointer ? (currentScreen ?? Displays.screen(for: d)) : Displays.screen(for: d)
@@ -508,6 +509,23 @@ final class DockController: NSObject {
         return edgeRect(from: g.distance, depth: g.barThickness, lo: r.lo, hi: r.hi)
     }
 
+    /// Where windows should stop for this dock: only while it is always visible at a screen edge.
+    var clearanceZone: ClearanceZone? {
+        let d = dock
+        guard d.keepWindowsClear, d.effectiveVisibility == .always, d.edge != .floating, !offScreen,
+              let screen = currentScreen else { return nil }
+        let bar = barRect(), gap = WindowClearanceMath.gap
+        let boundary: CGFloat
+        switch d.edge {
+        case .bottom: boundary = bar.maxY + gap
+        case .top: boundary = bar.minY - gap
+        case .left: boundary = bar.maxX + gap
+        case .right: boundary = bar.minX - gap
+        case .floating: return nil
+        }
+        return ClearanceZone(screen: screen.frame, visible: screen.visibleFrame, edge: d.edge, boundary: boundary)
+    }
+
     /// The profile buttons can appear over this dock (the same test DockRoot uses, minus the hover state).
     var showsProfileStrip: Bool {
         settings.showProfileSwitcher && dock.allowProfileSwitch && Store.shared.config.profiles.count > 1
@@ -591,15 +609,21 @@ final class DockController: NSObject {
         let busy = state.popoverCount > 0 || state.openPopover != nil || state.draggingID != nil || state.moving
             || WindowPreview.isVisible || jiggling
 
+        func autoHideWant(forced: Bool) -> Bool {
+            if forced || Date() < peekUntil { return true }
+            if state.visible { return active || busy }
+            return triggerRect().contains(mouse)
+        }
+        // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
+        // pointer reaches the edge; a floating dock stays hidden.
+        let fullScreen = FullScreenWatch.shared.covers(currentScreen)
         var want: Bool
         switch d.effectiveVisibility {
-        case .always: want = !hotkeyOverride
+        case .always: want = fullScreen ? !hotkeyOverride && autoHideWant(forced: false) : !hotkeyOverride
         case .manual: want = hotkeyOverride
-        case .autoHide:
-            if hotkeyOverride || Date() < peekUntil { want = true }
-            else if state.visible { want = active || busy }
-            else { want = triggerRect().contains(mouse) }
+        case .autoHide: want = autoHideWant(forced: hotkeyOverride)
         }
+        if fullScreen && d.edge == .floating && !hotkeyOverride { want = false }
         if busy && state.visible { want = true }
         // Editing on screen brings out every dock, auto-hidden or hidden with the hotkey.
         if jiggling { want = true }
@@ -654,7 +678,8 @@ final class DockController: NSObject {
         })
         let hits = paths.filter { visiblePaths.contains($0) }
         guard !hits.isEmpty else { return }
-        if settings.peekOnBadge, dock.effectiveVisibility == .autoHide, !state.visible {
+        if settings.peekOnBadge, dock.effectiveVisibility == .autoHide, !state.visible,
+           !FullScreenWatch.shared.covers(currentScreen) {
             peekUntil = Date().addingTimeInterval(3)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

@@ -447,6 +447,23 @@ struct DateWidget: View {
 
 // MARK: Next event (EventKit)
 
+/// Meetings the organiser cancelled. Outlook and Exchange keep them in the calendar until you remove them, often
+/// marked only by a "Canceled:" title, so EventKit's status alone doesn't catch them.
+enum CanceledMeeting {
+    private static let prefixes = ["canceled:", "cancelled:", "avlyst:", "abgesagt:"]
+
+    static func check(_ e: EKEvent) -> Bool {
+        e.status == .canceled || prefixEnd(in: (e.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) != nil
+    }
+
+    /// Where the title continues after a "Canceled:" prefix, or nil when it has none.
+    static func prefixEnd(in title: String) -> String.Index? {
+        let lower = title.lowercased()
+        guard let p = prefixes.first(where: { lower.hasPrefix($0) }) else { return nil }
+        return title.index(title.startIndex, offsetBy: p.count)
+    }
+}
+
 final class CalendarModel: ObservableObject {
     static let shared = CalendarModel()
     private let store = EKEventStore()
@@ -482,7 +499,7 @@ final class CalendarModel: ObservableObject {
         let now = Date()
         let pred = store.predicateForEvents(withStart: now.addingTimeInterval(-30 * 60), end: now.addingTimeInterval(36 * 3600), calendars: nil)
         next = store.events(matching: pred)
-            .filter { !$0.isAllDay && $0.endDate > now }
+            .filter { !$0.isAllDay && $0.endDate > now && !CanceledMeeting.check($0) }
             .sorted { $0.startDate < $1.startDate }
             .first
         nextLink = next.flatMap(MeetingLink.url(for:))

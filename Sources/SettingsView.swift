@@ -274,6 +274,31 @@ struct Row<Control: View>: View {
     }
 }
 
+/// Visibility card: windows that fill or snap to the Dock's edge stop just before it (needs Accessibility).
+struct KeepWindowsClearRow: View {
+    let dockID: UUID
+    let edge: DockEdge
+    @ObservedObject var store = Store.shared
+    @ObservedObject var access = BadgeMonitor.shared
+
+    var body: some View {
+        let on = store.dock(dockID).keepWindowsClear
+        let place = edge == .bottom ? "above" : (edge == .top ? "below" : "beside")
+        Row(title: "Keep windows \(place) the Dock",
+            subtitle: on && !access.trusted
+                ? "Needs Accessibility access to resize windows"
+                : "Windows that fill the screen or snap to its edge stop just before the Dock, like with the macOS Dock",
+            last: true) {
+            HStack(spacing: 8) {
+                if on && !access.trusted {
+                    Button("Allow…") { access.requestAccess() }
+                }
+                Toggle("", isOn: store.dockBinding(dockID, \.keepWindowsClear)).labelsHidden().toggleStyle(.switch)
+            }
+        }
+    }
+}
+
 struct SliderRow: View {
     let title: String
     @Binding var value: Double
@@ -968,12 +993,16 @@ struct DockPage: View {
             }
 
             Card(title: "Visibility") {
+                let clearRow = d.effectiveVisibility == .always && d.edge != .floating
                 Row(title: "When the Dock is shown", subtitle: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out" : nil,
-                    last: d.effectiveVisibility != .autoHide) {
+                    last: d.effectiveVisibility != .autoHide && !clearRow) {
                     Picker("", selection: Binding(get: { store.dock(id).effectiveVisibility },
                                                   set: { v in store.updateDock(id) { $0.visibility = v } })) {
                         ForEach(VisibilityMode.allCases.filter { d.edge != .floating || $0 != .autoHide }) { Text($0.title).tag($0) }
                     }.labelsHidden().frame(width: 300)
+                }
+                if clearRow {
+                    KeepWindowsClearRow(dockID: id, edge: d.edge)
                 }
                 if d.effectiveVisibility == .autoHide {
                     SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,

@@ -403,6 +403,9 @@ struct DockConfig: Codable, Equatable, Identifiable {
     var hideDelay: Double = 0.35
     var triggerSize: Double = 3
     var showEdgeHint: Bool = false
+    /// While always visible at a screen edge, windows that fill or snap to that edge end just before the
+    /// Dock, like with the macOS Dock (see WindowClearance.swift).
+    var keepWindowsClear: Bool = true
 
     // Appearance
     var theme: Theme = Theme.presets[0]
@@ -445,7 +448,7 @@ struct DockConfig: Codable, Equatable, Identifiable {
         floatPositions = v(.floatPositions, d.floatPositions)
         visibility = v(.visibility, d.visibility); showDelay = v(.showDelay, d.showDelay)
         hideDelay = v(.hideDelay, d.hideDelay); triggerSize = v(.triggerSize, d.triggerSize)
-        showEdgeHint = v(.showEdgeHint, d.showEdgeHint)
+        showEdgeHint = v(.showEdgeHint, d.showEdgeHint); keepWindowsClear = v(.keepWindowsClear, d.keepWindowsClear)
         theme = v(.theme, d.theme); iconSize = v(.iconSize, d.iconSize); spacing = v(.spacing, d.spacing)
         magnification = v(.magnification, d.magnification); magnifiedSize = v(.magnifiedSize, d.magnifiedSize)
         showLabels = v(.showLabels, d.showLabels); showAddButton = v(.showAddButton, d.showAddButton)

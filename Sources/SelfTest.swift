@@ -284,6 +284,61 @@ enum SelfTest {
             check(settings.map { !$0.showProfileSwitcher && $0.uiRevision == 0 } ?? false && !DockSettings().showProfileSwitcher
                   && DockSettings.currentRevision >= 3 && Store.shared.settings.uiRevision == DockSettings.currentRevision,
                   "profile buttons above the Dock are off by default, and older configs are moved to revision 3 (buttons off)")
+            // Keep windows clear of an always-visible dock (pure geometry; the live service never runs in tests).
+            let scr = CGRect(x: 0, y: 0, width: 1728, height: 1117), vis = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+            let bottomZ = ClearanceZone(screen: scr, visible: vis, edge: .bottom, boundary: 87)
+            let leftZ = ClearanceZone(screen: scr, visible: vis, edge: .left, boundary: 80)
+            let rightZ = ClearanceZone(screen: scr, visible: vis, edge: .right, boundary: 1648)
+            let topZ = ClearanceZone(screen: scr, visible: vis, edge: .top, boundary: 1000)
+            func adj(_ r: CGRect, _ z: [ClearanceZone]) -> CGRect? { WindowClearanceMath.adjusted(r, zones: z) }
+            check(adj(CGRect(x: 0, y: 0, width: 864, height: 542), [bottomZ]) == CGRect(x: 0, y: 87, width: 864, height: 455)
+                  && adj(vis, [bottomZ]) == CGRect(x: 0, y: 87, width: 1728, height: 997),
+                  "snapped and maximised windows end just above an always-visible bottom Dock")
+            check(adj(CGRect(x: 100, y: 40, width: 800, height: 600), [bottomZ]) == nil
+                  && adj(CGRect(x: 100, y: -50, width: 800, height: 600), [bottomZ]) == nil
+                  && adj(CGRect(x: 0, y: 87, width: 864, height: 997), [bottomZ]) == nil
+                  && adj(CGRect(x: 0, y: 0, width: 800, height: 200), [bottomZ]) == nil,
+                  "windows dragged behind or past the Dock, already clear, or too short are left alone")
+            check(adj(CGRect(x: 1728, y: 0, width: 960, height: 1080), [bottomZ]) == nil
+                  && adj(CGRect(x: 0, y: 100, width: 864, height: 984),
+                         [ClearanceZone(screen: scr, visible: CGRect(x: 0, y: 100, width: 1728, height: 984), edge: .bottom, boundary: 87)]) == nil,
+                  "windows on another display, or above a visible macOS Dock, are left alone")
+            check(adj(scr, [bottomZ]) == nil && adj(scr, [bottomZ, leftZ]) == nil && adj(scr, [topZ]) == nil,
+                  "a window over the whole display (a borderless full-screen game) is never trimmed")
+            check(adj(vis, [leftZ]) == CGRect(x: 80, y: 0, width: 1648, height: 1084)
+                  && adj(CGRect(x: 864, y: 0, width: 864, height: 1084), [rightZ]) == CGRect(x: 864, y: 0, width: 784, height: 1084)
+                  && adj(CGRect(x: 0, y: 542, width: 864, height: 542), [topZ]) == CGRect(x: 0, y: 542, width: 864, height: 458)
+                  && adj(vis, [bottomZ, leftZ]) == CGRect(x: 80, y: 87, width: 1648, height: 997),
+                  "left, right and top Docks trim their own edge, and two Docks both apply")
+            let axRect = WindowClearanceMath.appKitFrame(axPosition: CGPoint(x: 10, y: 33), size: CGSize(width: 800, height: 600), primaryTop: 1117)
+            check(axRect == CGRect(x: 10, y: 484, width: 800, height: 600)
+                  && WindowClearanceMath.axPosition(of: axRect, primaryTop: 1117) == CGPoint(x: 10, y: 33)
+                  && (try? JSONDecoder().decode(DockConfig.self, from: empty))?.keepWindowsClear == true,
+                  "Accessibility frames convert both ways, and docks keep windows clear by default")
+            // Full screen (pure geometry; the live watch never runs in tests). Window-list coordinates: top-left origin.
+            let notchScreen = FullScreenWatch.Screen(id: 1, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: 32)
+            let flatScreen = FullScreenWatch.Screen(id: 2, bounds: CGRect(x: 1728, y: 0, width: 1920, height: 1080), notch: 0)
+            check(FullScreenWatch.match(CGRect(x: 0, y: 0, width: 1728, height: 1117), notchScreen) == .covers
+                  && FullScreenWatch.match(CGRect(x: 1728, y: 0, width: 1920, height: 1080), flatScreen) == .covers
+                  && FullScreenWatch.match(CGRect(x: 0, y: 32, width: 1728, height: 1085), notchScreen) == .belowNotch
+                  && FullScreenWatch.match(CGRect(x: 1728, y: 25, width: 1920, height: 1055), flatScreen) == .none
+                  && FullScreenWatch.match(CGRect(x: 0, y: 33, width: 1694, height: 1084), notchScreen) == .none
+                  && FullScreenWatch.match(CGRect(x: 0, y: 0, width: 1728, height: 1117), flatScreen) == .none
+                  && !FullScreenWatch.shared.covers(NSScreen.main),
+                  "full screen: whole-display windows count, windows below the notch are asked about, others are ignored")
+            typealias FW = FullScreenWatch.Window
+            let fsDesktop = FW(pid: 10, owner: "Finder", layer: FullScreenWatch.desktopIconLayer, frame: notchScreen.bounds)
+            let fsBackdrop = FW(pid: 30, owner: "WindowManager", layer: FullScreenWatch.backdropLayer, frame: notchScreen.bounds)
+            let fsBig = FW(pid: 20, owner: "Google Chrome", layer: 0, frame: CGRect(x: 0, y: 33, width: 1728, height: 1084))
+            func fsDecide(_ ws: [FW], _ seen: inout Set<CGDirectDisplayID>, ax: Bool = false) -> Set<CGDirectDisplayID> {
+                FullScreenWatch.decide(ws, [notchScreen], desktopSeen: &seen) { _ in ax }
+            }
+            var fsSeen = Set<CGDirectDisplayID>(), fsNever = Set<CGDirectDisplayID>(), fsNever2 = Set<CGDirectDisplayID>()
+            check(fsDecide([fsBig, fsDesktop], &fsSeen).isEmpty && fsDecide([fsBig], &fsSeen) == [1]
+                  && fsDecide([fsDesktop], &fsSeen).isEmpty
+                  && fsDecide([fsBackdrop, fsBig], &fsNever) == [1] && fsDecide([fsBig], &fsNever).isEmpty
+                  && fsDecide([fsBig], &fsNever2, ax: true) == [1],
+                  "full screen below the notch: a gone desktop or a full-screen backdrop counts without Accessibility, a maximized window doesn't")
             let left = try? JSONDecoder().decode(DockConfig.self, from: #"{"edge":"left","hoverEffect":"lift"}"#.data(using: .utf8)!)
             check(left?.edge == .left && left?.hoverEffect == .lift && DockEdge(rawValue: "right") == .right,
                   "edges decode from \"left\" / \"right\"")

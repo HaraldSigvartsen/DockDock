@@ -16,13 +16,6 @@ fileprivate enum WorkAI {
         return f
     }()
 
-    static let dayTitle: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = appLocale
-        f.dateFormat = "EEEE d MMMM"
-        return f
-    }()
-
     static func time(_ d: Date) -> String { hhmm.string(from: d) }
 
     static func appName(_ path: String) -> String {
@@ -102,10 +95,15 @@ struct OutlookWidgetMeeting: Identifiable {
     let color: Color
     let location: String?
     let joinURL: URL?
+    var isAllDay = false
+    /// Cancelled by the organiser. Outlook keeps these in the calendar with a "Canceled:" title until you remove them.
+    var canceled = false
 
-    init(id: String, title: String, start: Date, end: Date, color: Color, location: String?, joinURL: URL?) {
+    init(id: String, title: String, start: Date, end: Date, color: Color, location: String?, joinURL: URL?,
+         isAllDay: Bool = false, canceled: Bool = false) {
         self.id = id; self.title = title; self.start = start; self.end = end
         self.color = color; self.location = location; self.joinURL = joinURL
+        self.isAllDay = isAllDay; self.canceled = canceled
     }
 
     init(event e: EKEvent) {
@@ -117,6 +115,15 @@ struct OutlookWidgetMeeting: Identifiable {
         color = e.calendar.map { Color(nsColor: $0.color) } ?? .blue
         joinURL = OutlookJoin.link(in: e)
         location = OutlookWidgetMeeting.cleanLocation(e.location, hasLink: joinURL != nil)
+        isAllDay = e.isAllDay
+        canceled = CanceledMeeting.check(e)
+    }
+
+    /// The title without Outlook's "Canceled:" prefix (the list shows cancelled meetings struck through instead).
+    var listTitle: String {
+        guard canceled, let i = CanceledMeeting.prefixEnd(in: title) else { return title }
+        let rest = title[i...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? title : rest
     }
 
     /// Drops locations that only repeat the meeting link or Outlook's "Microsoft Teams Meeting" placeholder.
@@ -205,16 +212,18 @@ fileprivate enum OutlookApp {
     }
 }
 
-/// Today's remaining meetings for the popover (own store – CalendarModel only exposes the next event).
+/// The calendar for the coming days, for the popover (own store – CalendarModel only exposes the next event).
 final class OutlookWidgetAgenda: ObservableObject {
     static let shared = OutlookWidgetAgenda()
-    @Published private(set) var today: [OutlookWidgetMeeting] = []
+    /// How many days the popover covers, today included.
+    static let days = 7
+    @Published private(set) var upcoming: [OutlookWidgetMeeting] = []
     private let store = EKEventStore()
     private var observing = false
 
     func reload() {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
-            if !today.isEmpty { today = [] }
+            if !upcoming.isEmpty { upcoming = [] }
             return
         }
         if !observing {
@@ -226,12 +235,25 @@ final class OutlookWidgetAgenda: ObservableObject {
         let now = Date()
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: now)
-        let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? now.addingTimeInterval(86_400)
-        let pred = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
-        today = store.events(matching: pred)
-            .filter { !$0.isAllDay && $0.endDate > now && $0.status != .canceled }
-            .sorted { $0.startDate < $1.startDate }
+        let end = cal.date(byAdding: .day, value: Self.days, to: dayStart) ?? now.addingTimeInterval(Double(Self.days) * 86_400)
+        let pred = store.predicateForEvents(withStart: dayStart, end: end, calendars: nil)
+        upcoming = store.events(matching: pred)
+            .filter { $0.endDate > now }
             .map(OutlookWidgetMeeting.init(event:))
+    }
+
+    /// Meetings grouped by day, starting today. All-day events come first in each day; an event that began
+    /// before today (a multi-day holiday, say) is listed under today.
+    static func byDay(_ meetings: [OutlookWidgetMeeting], now: Date) -> [(day: Date, meetings: [OutlookWidgetMeeting])] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let groups = Dictionary(grouping: meetings) { max(cal.startOfDay(for: $0.start), today) }
+        return groups.keys.sorted().map { day in
+            (day, groups[day]!.sorted {
+                if $0.isAllDay != $1.isAllDay { return $0.isAllDay }
+                return $0.start != $1.start ? $0.start < $1.start : $0.title < $1.title
+            })
+        }
     }
 }
 
@@ -240,8 +262,14 @@ fileprivate enum OutlookSamples {
     static var now: Date {
         Calendar.current.date(bySettingHour: 13, minute: 48, second: 0, of: Date()) ?? Date()
     }
-    static func at(_ h: Int, _ m: Int) -> Date {
-        Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
+    static func at(_ h: Int, _ m: Int, day: Int = 0) -> Date {
+        let cal = Calendar.current
+        let d = cal.date(byAdding: .day, value: day, to: Date()) ?? Date()
+        return cal.date(bySettingHour: h, minute: m, second: 0, of: d) ?? d
+    }
+    static func allDay(_ day: Int, days: Int = 1) -> (Date, Date) {
+        let start = Calendar.current.startOfDay(for: at(12, 0, day: day))
+        return (start, Calendar.current.date(byAdding: .day, value: days, to: start) ?? start)
     }
     static let teams = URL(string: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_sample%40thread.v2/0")
     static let zoom = URL(string: "https://acme.zoom.us/j/123456789")
@@ -255,6 +283,22 @@ fileprivate enum OutlookSamples {
                                  location: "Fjord Room, 3rd Floor", joinURL: nil),
             OutlookWidgetMeeting(id: "d", title: "1:1 with Manager", start: at(17, 0), end: at(17, 30), color: .blue,
                                  location: nil, joinURL: teams),
+        ]
+    }
+    /// Today's agenda plus the rest of the week, for the popover.
+    static var week: [OutlookWidgetMeeting] {
+        let offsite = allDay(2, days: 2)
+        return agenda + [
+            OutlookWidgetMeeting(id: "e", title: "Sprint Planning", start: at(9, 15, day: 1), end: at(10, 0, day: 1), color: .blue,
+                                 location: nil, joinURL: teams),
+            OutlookWidgetMeeting(id: "f", title: "Canceled: Vendor Demo", start: at(11, 0, day: 1), end: at(11, 30, day: 1),
+                                 color: .purple, location: nil, joinURL: teams, canceled: true),
+            OutlookWidgetMeeting(id: "g", title: "Lunch with the Design Team", start: at(12, 0, day: 1), end: at(13, 0, day: 1),
+                                 color: .green, location: "Café Fjord", joinURL: nil),
+            OutlookWidgetMeeting(id: "h", title: "Team Offsite", start: offsite.0, end: offsite.1, color: .orange,
+                                 location: nil, joinURL: nil, isAllDay: true),
+            OutlookWidgetMeeting(id: "i", title: "Quarterly Review", start: at(10, 0, day: 3), end: at(11, 30, day: 3), color: .purple,
+                                 location: nil, joinURL: zoom),
         ]
     }
 }
@@ -336,7 +380,7 @@ fileprivate struct OutlookTileContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { tapDetails() }
-            .help(s.calendarAuthorized ? "Show Today's Meetings" : "Give DockDock Access to Calendar")
+            .help(s.calendarAuthorized ? "Show Upcoming Meetings" : "Give DockDock Access to Calendar")
         }
         .padding(.leading, size * 0.13)
         .padding(.trailing, size * 0.08)
@@ -417,7 +461,7 @@ struct OutlookWidgetMenu: View {
 
     var body: some View {
         Button("Open Outlook") { OutlookApp.open() }
-        Button("Today's Meetings…") { ctx.openPopover() }
+        Button("Upcoming Meetings…") { ctx.openPopover() }
         if let e = cal.next, let url = OutlookJoin.link(in: e) {
             Button("Join “\(e.title ?? "Next Meeting")”") { OutlookJoin.open(url) }
         }
@@ -435,10 +479,11 @@ struct OutlookWidgetMenu: View {
 struct OutlookWidgetPopover: View {
     let ctx: WidgetContext
     var body: some View {
-        if ctx.interactive {
+        // Snapshot runs show the sample week, so pictures never contain real meetings.
+        if ctx.interactive && !AppDelegate.isToolRun {
             OutlookAgendaLive(ctx: ctx)
         } else {
-            OutlookAgendaContent(ctx: ctx, meetings: OutlookSamples.agenda, authorized: true, denied: false,
+            OutlookAgendaContent(ctx: ctx, meetings: OutlookSamples.week, authorized: true, denied: false,
                                  unread: "3", now: OutlookSamples.now)
         }
     }
@@ -452,7 +497,7 @@ fileprivate struct OutlookAgendaLive: View {
 
     var body: some View {
         TimelineView(.everyMinute) { t in
-            OutlookAgendaContent(ctx: ctx, meetings: agenda.today.filter { $0.end > t.date },
+            OutlookAgendaContent(ctx: ctx, meetings: agenda.upcoming.filter { $0.end > t.date },
                                  authorized: cal.authorized, denied: OutlookApp.calendarDenied,
                                  unread: badges.badge(forPath: OutlookApp.path), now: t.date)
         }
@@ -469,6 +514,15 @@ fileprivate struct OutlookAgendaContent: View {
     let unread: String?
     let now: Date
 
+    // Fixed heights, so the list knows its height before it is drawn and only scrolls when it has to.
+    private static let rowHeight: CGFloat = 44
+    private static let allDayHeight: CGFloat = 28
+    private static let headerHeight: CGFloat = 18
+    private static let rowSpacing: CGFloat = 6
+    private static let daySpacing: CGFloat = 12
+    /// About six meetings and their day headers; longer lists scroll.
+    private static let maxListHeight: CGFloat = 340
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
@@ -480,7 +534,7 @@ fileprivate struct OutlookAgendaContent: View {
                     Image(systemName: "calendar.badge.checkmark")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(ctx.accent)
-                    Text("No more meetings today").font(.system(size: 13, weight: .semibold))
+                    Text("No meetings in the next \(OutlookWidgetAgenda.days) days").font(.system(size: 13, weight: .semibold))
                     Text("Don’t see your Outlook meetings? Add your work account in the Calendar app.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -489,10 +543,8 @@ fileprivate struct OutlookAgendaContent: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-            } else if meetings.count > 6 {
-                ScrollView { list }.frame(height: 6 * 52)
             } else {
-                list
+                agenda
             }
             Divider()
             HStack(spacing: 8) {
@@ -524,8 +576,8 @@ fileprivate struct OutlookAgendaContent: View {
                 .interpolation(.high)
                 .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Today's Meetings").font(.headline)
-                Text(WorkAI.dayTitle.string(from: now).capitalizedFirst)
+                Text("Upcoming Meetings").font(.headline)
+                Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -539,6 +591,13 @@ fileprivate struct OutlookAgendaContent: View {
                 .padding(.vertical, 3)
                 .background(Capsule().fill((has ? WorkAI.red : Color.primary).opacity(has ? 0.12 : 0.06)))
         }
+    }
+
+    private var subtitle: String {
+        let n = meetings.filter { !$0.canceled }.count
+        let days = "next \(OutlookWidgetAgenda.days) days"
+        guard authorized, n > 0 else { return "The " + days }
+        return n == 1 ? "1 in the \(days)" : "\(n) in the \(days)"
     }
 
     private var accessNotice: some View {
@@ -558,14 +617,101 @@ fileprivate struct OutlookAgendaContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var list: some View {
-        VStack(spacing: 6) {
-            ForEach(meetings) { m in row(m) }
+    // MARK: Agenda list
+
+    @ViewBuilder private var agenda: some View {
+        let days = OutlookWidgetAgenda.byDay(meetings, now: now)
+        let height = Self.height(of: days)
+        if height <= Self.maxListHeight {
+            list(days)
+        } else if AppDelegate.isToolRun {
+            // ImageRenderer can't draw a ScrollView (it's AppKit underneath): show the top of the list instead.
+            list(days).frame(height: Self.maxListHeight, alignment: .top).clipped()
+        } else {
+            ScrollView(.vertical) { list(days) }
+                .frame(height: Self.maxListHeight)
         }
     }
 
-    private func row(_ m: OutlookWidgetMeeting) -> some View {
-        let ongoing = m.isOngoing(at: now)
+    private static func height(of days: [(day: Date, meetings: [OutlookWidgetMeeting])]) -> CGFloat {
+        let perDay = days.map { d in
+            headerHeight + rowSpacing * CGFloat(d.meetings.count)
+                + d.meetings.reduce(0) { $0 + ($1.isAllDay ? allDayHeight : rowHeight) }
+        }
+        return perDay.reduce(0, +) + daySpacing * CGFloat(max(0, days.count - 1))
+    }
+
+    private func list(_ days: [(day: Date, meetings: [OutlookWidgetMeeting])]) -> some View {
+        VStack(alignment: .leading, spacing: Self.daySpacing) {
+            ForEach(days, id: \.day) { d in
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    dayHeader(d.day)
+                    ForEach(d.meetings) { m in
+                        if m.isAllDay { allDayRow(m) } else { row(m, today: Calendar.current.isDate(d.day, inSameDayAs: now)) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func dayHeader(_ day: Date) -> some View {
+        let cal = Calendar.current
+        let name: String
+        let date: String
+        if cal.isDate(day, inSameDayAs: now) {
+            name = "Today"; date = day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(appLocale))
+        } else if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(day, inSameDayAs: t) {
+            name = "Tomorrow"; date = day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(appLocale))
+        } else {
+            name = day.formatted(.dateTime.weekday(.wide).locale(appLocale))
+            date = day.formatted(.dateTime.day().month(.abbreviated).locale(appLocale))
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(name).font(.system(size: 12, weight: .bold, design: .rounded))
+            Text(date).font(.system(size: 11)).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 2)
+        .frame(height: Self.headerHeight)
+    }
+
+    private func allDayRow(_ m: OutlookWidgetMeeting) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(m.color)
+                .frame(width: 4, height: 16)
+            Text("All day")
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .leading)
+            Text(m.listTitle)
+                .font(.system(size: 12, weight: .medium))
+                .strikethrough(m.canceled)
+            Spacer(minLength: 4)
+            if let until = allDayUntil(m) {
+                Text(until).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .opacity(m.canceled ? 0.55 : 1)
+        .padding(.horizontal, 8)
+        .frame(height: Self.allDayHeight)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.color.opacity(0.12)))
+    }
+
+    /// "Until Fri" for an all-day event that runs past the day it's listed under.
+    private func allDayUntil(_ m: OutlookWidgetMeeting) -> String? {
+        let cal = Calendar.current
+        let lastDay = m.end.addingTimeInterval(-1)
+        let listedOn = max(cal.startOfDay(for: m.start), cal.startOfDay(for: now))
+        guard !cal.isDate(lastDay, inSameDayAs: listedOn), lastDay > listedOn else { return nil }
+        return "Until " + lastDay.formatted(.dateTime.weekday(.abbreviated).locale(appLocale))
+    }
+
+    private func row(_ m: OutlookWidgetMeeting, today: Bool) -> some View {
+        let ongoing = !m.canceled && m.isOngoing(at: now)
+        let imminent = !m.canceled && m.isImminent(at: now)
         return HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(m.color)
@@ -575,16 +721,17 @@ fileprivate struct OutlookAgendaContent: View {
                 Text(WorkAI.time(m.end)).font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
             }
             .monospacedDigit()
-            .frame(width: 38, alignment: .leading)
+            .frame(width: 42, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
-                Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(subtitle(m, ongoing: ongoing))
-                    .font(.system(size: 11, weight: m.isImminent(at: now) ? .medium : .regular))
-                    .foregroundStyle(m.isImminent(at: now) ? ctx.accent : Color.secondary)
+                Text(m.listTitle).font(.system(size: 13, weight: .semibold)).strikethrough(m.canceled).lineLimit(1)
+                Text(subtitle(m, ongoing: ongoing, today: today))
+                    .font(.system(size: 11, weight: imminent ? .medium : .regular))
+                    .foregroundStyle(imminent ? ctx.accent : Color.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            if let url = m.joinURL {
+            // Join only makes sense today; later meetings show where they happen in the subtitle instead.
+            if today, !m.canceled, let url = m.joinURL {
                 Button {
                     guard ctx.interactive else { return }
                     OutlookJoin.open(url)
@@ -592,32 +739,37 @@ fileprivate struct OutlookAgendaContent: View {
                 } label: {
                     Label("Join", systemImage: "video.fill")
                 }
-                .buttonStyle(WorkAIPillStyle(tint: ctx.accent, prominent: m.isImminent(at: now),
+                .buttonStyle(WorkAIPillStyle(tint: ctx.accent, prominent: imminent,
                                              font: .system(size: 11, weight: .semibold, design: .rounded), hPad: 9, vPad: 4))
                 .help("Join via \(OutlookJoin.provider(url))")
             }
         }
+        .opacity(m.canceled ? 0.55 : 1)
+        .frame(height: 32)
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
             .fill(ongoing ? ctx.accent.opacity(0.12) : Color.primary.opacity(0.04)))
     }
 
-    private func subtitle(_ m: OutlookWidgetMeeting, ongoing: Bool) -> String {
+    private func subtitle(_ m: OutlookWidgetMeeting, ongoing: Bool, today: Bool) -> String {
+        if m.canceled { return "Canceled" }
         var parts: [String] = []
         if ongoing {
             parts.append("In progress")
-        } else {
+        } else if today {
             let mins = Int((m.start.timeIntervalSince(now) / 60).rounded(.up))
             if mins < 60 { parts.append("In \(max(1, mins)) min") }
         }
         if let loc = m.location { parts.append(loc) } else if let u = m.joinURL { parts.append(OutlookJoin.provider(u)) }
-        return parts.isEmpty ? "\(Int(m.end.timeIntervalSince(m.start) / 60)) min" : parts.joined(separator: " · ")
+        return parts.isEmpty ? Self.duration(m) : parts.joined(separator: " · ")
     }
-}
 
-fileprivate extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+    private static func duration(_ m: OutlookWidgetMeeting) -> String {
+        let mins = Int(m.end.timeIntervalSince(m.start) / 60)
+        if mins < 60 { return "\(mins) min" }
+        return mins % 60 == 0 ? "\(mins / 60) h" : "\(mins / 60) h \(mins % 60) min"
+    }
 }
 
 // MARK: - 2. AI Agents
@@ -944,6 +1096,11 @@ fileprivate struct AIAgentsPopoverContent: View {
             .contextMenu {
                 Button(isRunning ? "Show" : "Open") { WorkAI.launch(p); ctx.closePopover() }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+                if isRunning {
+                    Divider()
+                    // The popover stays open, so several apps can be quit in a row.
+                    Button("Quit") { RunningApps.shared.app(forPath: p)?.terminate() }
+                }
                 Divider()
                 Button("Remove from Group") { AIAgentsWidgetModel.remove(p, ctx) }
             }

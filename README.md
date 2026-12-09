@@ -41,6 +41,8 @@
 | 🗂️ **Profiles** | Switch what a dock shows (for example Work, Focus or Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
 | 🪟 **Window previews and badges** | Hover over a running app to see its windows. Badges from your apps show up on their icons. |
 | ✏️ **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock, or use the Edit Dock page and the Dock Map in Settings. |
+| 📐 **Windows stay clear** | While a dock is always visible at a screen edge, windows you maximise or snap to that edge, with the green button or a window manager, end just before it, like with the macOS Dock. A dock that only shows on hover leaves the whole screen to your windows. |
+| 🎬 **Steps aside in full screen** | When an app goes full screen, a dock on that display hides, the way the macOS Dock does. Move the pointer to the edge to bring it back. |
 | 🫥 **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock and brings it back when you turn the option off or quit. |
 
 ## 🎛️ Widgets
@@ -57,7 +59,7 @@ popover with more detail when you click them.
 | 🎚️ **Controls** | Volume · Dark Mode · Keep Awake · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions |
 | 💻 **Mac** | Now Playing · Battery · CPU & RAM · Storage · Network · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
 | 📁 **Files & Content** | Trash · Clipboard · File Shelf · Recent File · Emoji · Converter · QR Code |
-| 🤖 **Work & AI** | Outlook · AI Agents (your AI apps in one tile) · Ask AI |
+| 🤖 **Work & AI** | Outlook (unread mail, and the week's meetings in its popover) · AI Agents (your AI apps in one tile) · Ask AI |
 
 ## 🎨 Themes
 
@@ -67,6 +69,17 @@ Every dock has its own theme. Start from a preset and change the background, col
 icon style (original, tinted or monochrome), icon shape, shadow and reflection.
 
 ## 📦 Install
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask haraldsigvartsen/dockdock/dockdock
+```
+
+`brew upgrade` installs new versions. DockDock isn't notarized by Apple, so the cask clears the quarantine flag
+after installing and macOS opens it without asking.
+
+Or install it by hand:
 
 1. Download `DockDock-<version>.zip` from the [latest release](https://github.com/HaraldSigvartsen/DockDock/releases/latest).
 2. Unzip it and move **DockDock.app** to your Applications folder.
@@ -95,9 +108,14 @@ Then build and run:
 open build/DockDock.app
 ```
 
-`build.sh` signs the app ad hoc. macOS ties permissions to an app's signature, so after each rebuild it may ask
-for permissions again. To avoid that, sign with a code-signing certificate of your own: replace `--sign -` in
-`build.sh` with the certificate's name.
+macOS ties permissions to an app's signature. An ad hoc signed build gets a new signature every time, so macOS
+forgets permissions such as Accessibility after each rebuild. Run `Tools/setup-signing.sh` once: it creates a
+local code-signing certificate in its own keychain in `~/.dockdock-signing`, and `build.sh` then signs every
+build with it, so permissions are kept. Without it, `build.sh` signs ad hoc.
+
+To publish a release, raise `CFBundleShortVersionString` in `Resources/Info.plist`, commit, and run
+`Tools/release.sh`. It builds and zips the app, creates the GitHub release and updates the Homebrew tap
+([homebrew-dockdock](https://github.com/HaraldSigvartsen/homebrew-dockdock)). It asks before it publishes anything.
 
 ## ⌨️ Keyboard shortcuts
 
@@ -114,15 +132,16 @@ DockDock keeps working.
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Badges on app icons, and the window list for window previews |
+| Accessibility | Badges on app icons, the window list for window previews, and keeping windows clear of an always-visible dock |
 | Screen Recording | Thumbnails in window previews |
-| Calendars | The Next Meeting widget |
+| Calendars | The Next Meeting widget and the meetings in the Outlook widget |
 | Reminders | The Reminders widget |
 | Automation (Finder, System Events, Music, Spotify) | Trash, volume, dark mode and Now Playing |
 | Desktop, Documents and Downloads folders | Showing the contents of folders you add to a dock |
 
 > [!TIP]
-> The Next Meeting widget reads the calendars macOS knows about. To see Outlook or Exchange meetings, add the
+> The Next Meeting and Outlook widgets read the calendars macOS knows about. Meetings the organiser cancelled are
+> left out of Next Meeting and struck through in the Outlook agenda. To see Outlook or Exchange meetings, add the
 > account under **System Settings → Internet Accounts** with Calendars turned on.
 
 ## 🫥 Replacing the macOS Dock

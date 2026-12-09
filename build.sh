@@ -13,5 +13,13 @@ for s in 16 32 128 256 512; do
   sips -z $((s*2)) $((s*2)) build/icon1024.png --out build/icon.iconset/icon_${s}x${s}@2x.png >/dev/null
 done
 iconutil -c icns build/icon.iconset -o $APP/Contents/Resources/AppIcon.icns
-codesign --force --deep --sign - $APP
+# Sign with the local certificate from Tools/setup-signing.sh when it exists, so macOS keeps permissions
+# (Accessibility …) across rebuilds; otherwise ad hoc, and macOS may ask for permissions again after each build.
+KC="$HOME/.dockdock-signing/signing.keychain-db"
+if [[ -f "$KC" && -f "$HOME/.dockdock-signing/keychain-password" ]]; then
+  security unlock-keychain -p "$(cat "$HOME/.dockdock-signing/keychain-password")" "$KC"
+  codesign --force --deep --keychain "$KC" --sign "DockDock Local Signing" $APP
+else
+  codesign --force --deep --sign - $APP
+fi
 echo "Built $APP"

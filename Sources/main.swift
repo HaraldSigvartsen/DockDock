@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if SelfTest.isRequested { SelfTest.run(self); return }
         if ReadmeArt.isRequested { ReadmeArt.run(self); return }
+        // Never in snapshot runs either: tests must not move real windows.
+        if !AppDelegate.isToolRun { WindowClearance.shared.start() }
         updateStatusItem()
         registerHotkeys()
         let args = CommandLine.arguments
