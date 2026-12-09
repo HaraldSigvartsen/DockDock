@@ -5,6 +5,7 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 ## Unreleased
 
+- **New app icon and menu bar icon.** Two docks, one in front of the other, drawn flat in three colours on a deep blue squircle, instead of the old glossy gradient. The menu bar icon is the same two bars as a template image, so it follows light and dark menu bars. The update dot sits on it as before.
 - **Window previews: close, minimise, middle-click.** Hover a thumbnail for a red close and a yellow minimise button, or middle-click it to close that window. Minimised windows are listed last, dimmed and marked Minimised; click one to bring it back. The list updates in place, and the preview closes when no windows are left. The buttons need Accessibility; without it previews work as before.
 - **Right-click menus sit right above the icon.** The menu checks where it really landed and moves to the right spot, and follows a theme's light or dark text.
 - **No wave over widgets.** Hovering a widget no longer makes the icons around it grow in a wave; the wave eases away.

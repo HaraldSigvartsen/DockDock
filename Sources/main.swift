@@ -236,11 +236,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem?.button?.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "DockDock")
+        statusItem?.button?.image = Self.menuBarImage()
         let menu = NSMenu()
         menu.delegate = self
         statusItem?.menu = menu
         refreshUpdateBadge()
+    }
+
+    /// The app icon's idea as a template image: a short bar stacked above a wide one, with the front bar's tiles
+    /// cut out. Drawn at 18 pt so it stays sharp at any scale; the system tints it for light/dark menu bars.
+    private static func menuBarImage() -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 4, y: 10.5, width: 10, height: 4.5), xRadius: 2, yRadius: 2).fill()
+            NSBezierPath(roundedRect: NSRect(x: 1, y: 3, width: 16, height: 6.5), xRadius: 2.5, yRadius: 2.5).fill()
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            for i in 0..<3 {   // three tiles (four don't stay legible at 18 pt), 2.6 pt, 1.2 pt apart, centred in the front bar
+                NSBezierPath(roundedRect: NSRect(x: 3.9 + CGFloat(i) * 3.8, y: 4.95, width: 2.6, height: 2.6), xRadius: 0.7, yRadius: 0.7).fill()
+            }
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "DockDock"
+        return img
     }
 
     /// The release waiting to be installed, if an update check has found one.
