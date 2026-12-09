@@ -10,6 +10,8 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 - **No wave over widgets.** Hovering a widget no longer makes the icons around it grow in a wave; the wave eases away.
 - **The update dot uses your theme's accent colour** instead of always being red.
 
+- **Hide when a window covers it.** A new choice under **Settings → Dock → When the Dock is shown**, next to Always visible and Auto-hide. The dock stays up until an ordinary window reaches it, slides away like an auto-hidden dock, and comes back 0.3 s after the window has moved off. Resting the pointer at the screen edge still shows it. The window list is only read (4 times a second) while a dock uses this mode.
+
 ## 2.3
 
 - **Update notifications.** When a new version is out, DockDock shows a notification with an **Install and Relaunch** button, once per version. Click the notification for the release notes. The menu bar icon gets a red dot, and the menu starts with **Update to DockDock …**, until you've updated. Without notification permission you get the alert instead.

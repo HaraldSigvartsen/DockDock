@@ -984,17 +984,20 @@ struct DockPage: View {
 
             Card(title: "Visibility") {
                 let clearRow = d.effectiveVisibility == .always && d.edge != .floating
-                Row(title: "When the Dock is shown", subtitle: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out" : nil,
-                    last: d.effectiveVisibility != .autoHide && !clearRow) {
+                Row(title: "When the Dock is shown",
+                    subtitle: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out"
+                        : d.effectiveVisibility == .intellihide ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it"
+                        : nil,
+                    last: !d.effectiveVisibility.hidesAtEdge && !clearRow) {
                     Picker("", selection: Binding(get: { store.dock(id).effectiveVisibility },
                                                   set: { v in store.updateDock(id) { $0.visibility = v } })) {
-                        ForEach(VisibilityMode.allCases.filter { d.edge != .floating || $0 != .autoHide }) { Text($0.title).tag($0) }
+                        ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { Text($0.title).tag($0) }
                     }.labelsHidden().frame(width: 300)
                 }
                 if clearRow {
                     KeepWindowsClearRow(dockID: id, edge: d.edge)
                 }
-                if d.effectiveVisibility == .autoHide {
+                if d.effectiveVisibility.hidesAtEdge {
                     SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,
                               format: { String(format: "%.2f s", $0) })
                     SliderRow(title: "Delay before hiding", value: store.dockBinding(id, \.hideDelay), range: 0...2, step: 0.05,

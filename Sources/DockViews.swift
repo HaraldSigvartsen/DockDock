@@ -965,7 +965,7 @@ struct DockMenuItems: View {
         }
         Divider()
         Menu("Visibility") {
-            ForEach(VisibilityMode.allCases.filter { d.edge != .floating || $0 != .autoHide }) { m in
+            ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { m in
                 Button {
                     store.updateDock(dockID) { $0.visibility = m }
                 } label: {

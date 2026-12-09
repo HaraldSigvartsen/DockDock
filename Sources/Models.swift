@@ -292,12 +292,13 @@ enum DockAlign: String, Codable, CaseIterable, Identifiable {
 }
 
 enum VisibilityMode: String, Codable, CaseIterable, Identifiable {
-    case always, autoHide, manual
+    case always, autoHide, intellihide, manual
     var id: String { rawValue }
     var title: String {
         switch self {
         case .always: return "Always visible"
         case .autoHide: return "Auto-hide (show at screen edge)"
+        case .intellihide: return "Hide when a window covers it"
         case .manual: return "Hotkey only"
         }
     }
@@ -305,9 +306,14 @@ enum VisibilityMode: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .always: return "Always visible"
         case .autoHide: return "Auto-hide"
+        case .intellihide: return "Hide when covered"
         case .manual: return "Hotkey only"
         }
     }
+    /// Slides away and comes back when the pointer rests at the screen edge (so it needs an edge to rest at).
+    var hidesAtEdge: Bool { self == .autoHide || self == .intellihide }
+    /// Shown from the start (hide-when-covered hides once a window is seen over it).
+    var startsVisible: Bool { self == .always || self == .intellihide }
 }
 
 enum ScreenMode: String, Codable, CaseIterable, Identifiable {
@@ -475,9 +481,9 @@ struct DockConfig: Codable, Equatable, Identifiable {
         spacing = v.spacing
     }
 
-    /// Floating docks don't hide at a screen edge, so auto-hide behaves as always visible.
+    /// Floating docks don't hide at a screen edge, so auto-hide and hide-when-covered behave as always visible.
     var effectiveVisibility: VisibilityMode {
-        edge == .floating && visibility == .autoHide ? .always : visibility
+        edge == .floating && visibility.hidesAtEdge ? .always : visibility
     }
 
     /// The saved floating position on a display (or the default near the bottom centre).

@@ -279,7 +279,7 @@ final class DockController: NSObject {
         }
 
         relayout()
-        state.visible = dock.effectiveVisibility == .always
+        state.visible = dock.effectiveVisibility.startsVisible
         if !offScreen { panel.orderFrontRegardless() }
         state.beginMove = { [weak self] in self?.beginMove() }
         state.updateMove = { [weak self] in self?.updateMove() }
@@ -333,7 +333,7 @@ final class DockController: NSObject {
         }
         if offScreen {
             offScreen = false
-            state.visible = d.effectiveVisibility == .always
+            state.visible = d.effectiveVisibility.startsVisible
             panel.orderFrontRegardless()
         }
         currentScreen = screen
@@ -577,6 +577,12 @@ final class DockController: NSObject {
         return Date().timeIntervalSince(since) >= Self.fullScreenEdgeDelay
     }
 
+    /// Intellihide: a window covers the resting bar, with the short wait before the dock comes back.
+    private var coverDebounce = IntellihideLogic.Debounce()
+    private func windowCovers() -> Bool {
+        coverDebounce.update(raw: IntellihideWatch.shared.covered(barRect()))
+    }
+
     /// The thin zone at the screen edge that reveals an auto-hidden dock (`thickness` defaults to the dock's setting).
     private func triggerRect(thickness: CGFloat? = nil) -> NSRect {
         let d = dock
@@ -648,7 +654,12 @@ final class DockController: NSObject {
         case .always: want = fullScreen ? !hotkeyOverride && autoHideWant(forced: false) : !hotkeyOverride
         case .manual: want = hotkeyOverride
         case .autoHide: want = autoHideWant(forced: hotkeyOverride)
+        case .intellihide:
+            if fullScreen { want = !hotkeyOverride && autoHideWant(forced: false) }
+            else if windowCovers() { want = autoHideWant(forced: hotkeyOverride) }
+            else { want = !hotkeyOverride }
         }
+        if d.effectiveVisibility != .intellihide { coverDebounce.reset() }
         if fullScreen && d.edge == .floating && !hotkeyOverride { want = false }
         if busy && state.visible { want = true }
         // Editing on screen brings out every dock, auto-hidden or hidden with the hotkey.
@@ -714,7 +725,7 @@ final class DockController: NSObject {
         })
         let hits = paths.filter { visiblePaths.contains($0) }
         guard !hits.isEmpty else { return }
-        if settings.peekOnBadge, dock.effectiveVisibility == .autoHide, !state.visible,
+        if settings.peekOnBadge, dock.effectiveVisibility.hidesAtEdge, !state.visible,
            !FullScreenWatch.shared.covers(currentScreen) {
             peekUntil = Date().addingTimeInterval(3)
         }
