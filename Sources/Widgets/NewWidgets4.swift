@@ -36,7 +36,7 @@ struct WeekNumberWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 3600)) { tl in content(tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 3600)) { tl in content(tl.date) }
             } else {
                 content(Date())
             }
@@ -104,7 +104,7 @@ struct MoonPhaseWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 3600)) { tl in content(tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 3600)) { tl in content(tl.date) }
             } else {
                 content(Date(timeIntervalSince1970: 1_782_000_000))
             }
@@ -393,7 +393,7 @@ struct EyeBreakWidget: View {
         Group {
             if ctx.interactive && st.phase != .stopped {
                 // Once a second while resting (the countdown is short), every 15 s while working.
-                TimelineView(.periodic(from: .now, by: st.phase == .resting ? 1 : 15)) { tl in content(st, now: tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: st.phase == .resting ? 1 : 15)) { tl in content(st, now: tl.date) }
             } else {
                 content(st, now: Date())
             }
