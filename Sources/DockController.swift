@@ -728,11 +728,13 @@ final class DockController: NSObject {
         let L = computeLayout(entries: state.entries, g: state.geo, mag: state.mag)
         let index = L.hoveredIndex.flatMap { $0 < state.entries.count ? $0 : nil }
         if let i = index, let app = runningApp(state.entries[i]) { DockMenuWindows.insert(into: menu, app: app) }
+        // The menu sits on the item at rest, like the macOS Dock's: just above the bar, not above a magnified icon.
+        let rest = computeLayout(entries: state.entries, g: state.geo, mag: MagState())
 
         let mouse = NSEvent.mouseLocation
         let anchor: NSRect
         if let i = index {
-            anchor = itemRect(i, L)
+            anchor = itemRect(i, rest)
         } else {
             // The bar between items: at the pointer along the bar, just past the bar's outer edge.
             let bar = barRect()
@@ -745,20 +747,22 @@ final class DockController: NSObject {
         }
         let origin = DockMenuPlacement.origin(anchor: anchor, size: DockMenuPlacement.visibleSize(menu),
                                               edge: dock.edge, bounds: bounds)
+        // The dock holds still at rest while the menu is open.
+        magAmount = 0
+        state.mag = MagState()
         state.menuOpen = true
         menu.popUp(positioning: nil, at: origin, in: nil)
         state.menuOpen = false
         return true
     }
 
-    /// Item `i` on screen, from the panel's screen edge to its far side, magnification and lift included.
+    /// Item `i` at rest on screen: from the screen edge to the bar's outer edge, along the item's own slot.
     private func itemRect(_ i: Int, _ L: BarLayout) -> NSRect {
         let g = state.geo, f = panel.frame
-        func scale(_ j: Int) -> CGFloat { j < L.scales.count ? L.scales[j] : 1 }
         var start = L.left + g.pad
-        for j in 0..<i { start += state.entries[j].baseWidth * scale(j) + g.spacing }
-        let length = state.entries[i].baseWidth * scale(i)
-        let depth = g.distance + max(g.barThickness, g.pad + g.size * scale(i) + L.lift(i))
+        for j in 0..<i { start += state.entries[j].baseWidth + g.spacing }
+        let length = state.entries[i].baseWidth
+        let depth = g.distance + g.barThickness
         let lo: CGFloat, hi: CGFloat
         if g.vertical { hi = f.maxY - start; lo = hi - length } else { lo = f.minX + start; hi = lo + length }
         return edgeRect(from: 0, depth: depth, lo: lo, hi: hi)
