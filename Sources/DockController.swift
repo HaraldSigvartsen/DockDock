@@ -95,7 +95,8 @@ final class DockState: ObservableObject {
     var beginMove: () -> Void = {}
     var updateMove: () -> Void = {}
     var endMove: () -> Void = {}
-    var folderContents: [String: [URL]] = [:]
+    /// What each open folder lists, filled when it is opened.
+    var folderContents: [String: StackListing] = [:]
     var draggingID: UUID?
     var popoverCount = 0
     /// A right-click menu is open: the dock holds still (no magnification changes, no labels) until it closes.

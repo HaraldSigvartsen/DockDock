@@ -45,6 +45,7 @@
 | 🎬 **Steps aside in full screen** | When an app goes full screen, a dock on that display hides, the way the macOS Dock does. Rest the pointer against the edge for a moment to bring it back. |
 | 🪟 **Hide when a window covers it** | A visibility mode per dock, as in Dash to Dock: the dock stays up while nothing is in its way, slides away when a window reaches it and comes back a moment after the window has moved off. Resting the pointer at the edge still shows it. |
 | 🖱️ **Menus like the macOS Dock** | Right-click an icon and its menu opens just above it: the app's open windows, Options for Keep in Dock and Show in Finder, then Hide and Quit. Hold <kbd>⌥</kbd> for Hide Others and Force Quit. |
+| 📚 **Folders as stacks** | A folder opens as a fan (bottom dock), a grid or a list, or Automatic. Sort by name, date or kind; each folder remembers its own choices. Click to open, <kbd>⌥</kbd> or <kbd>⌘</kbd>-click to show in Finder. |
 | 🔄 **Updates itself** | DockDock checks GitHub once a day and tells you with a notification, a red dot on its menu bar icon and a menu item. One click installs it, but only a download that's signed like the copy you're running. |
 | 🫥 **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock and brings it back when you turn the option off or quit. |
 

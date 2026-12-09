@@ -592,16 +592,20 @@ struct FolderTile: View {
     @ObservedObject var state: DockState
     let settings: DockEnv
     var lift: CGFloat = 0
+    @StateObject private var anchor = StackAnchor()
 
     var body: some View {
         let g = state.geo
         let sz = g.size * scale
         let path = item.path ?? ""
         let pid = "folder-" + item.id.uuidString
+        let listing = state.folderContents[path] ?? StackListing()
+        let layout = StackLogic.layout(style: item.resolvedStackStyle, count: listing.total, edge: settings.edge)
         Image(nsImage: IconCache.icon(forPath: path))
             .resizable()
             .interpolation(.high)
             .frame(width: sz, height: sz)
+            .background(StackAnchorView(anchor: anchor))
             .themedIcon(settings.theme, style: item.iconStyle)
             .iconReflection(settings.theme.iconReflection, side: settings.edge.side, length: g.pad)
             .offset(settings.edge.awayOffset(lift))
@@ -610,15 +614,34 @@ struct FolderTile: View {
                         edge: settings.edge, lift: lift)
             .contentShape(Rectangle())
             .onTapGesture {
-                state.folderContents[path] = FolderStackView.load(path)
+                // Listed on open, not ahead of time: a folder nobody clicks is never read.
+                if state.openPopover != pid {
+                    state.folderContents[path] = StackLogic.list(path: path, sort: item.resolvedStackSort)
+                }
                 state.togglePopover(pid)
             }
-            .livePopover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
-                FolderStackView(path: path, close: { state.openPopover = nil }, urls: state.folderContents[path] ?? [])
+            .onChange(of: state.openPopover) { _, open in
+                if open == pid {
+                    let l = state.folderContents[path] ?? StackListing()
+                    guard StackLogic.layout(style: item.resolvedStackStyle, count: l.total, edge: settings.edge) == .fan,
+                          let frame = anchor.screenFrame else { return }
+                    StackFan.shared.show(owner: pid, path: path, listing: l, anchor: frame, screen: nil,
+                                         close: { if state.openPopover == pid { state.openPopover = nil } })
+                } else {
+                    StackFan.shared.hide(owner: pid)
+                }
+            }
+            .onDisappear { StackFan.shared.hide(owner: pid) }
+            .livePopover(isPresented: Binding(get: { state.openPopover == pid && layout != .fan },
+                                              set: { if !$0 && state.openPopover == pid { state.openPopover = nil } }),
+                         arrowEdge: settings.edge.away) {
+                FolderStackView(path: path, listing: listing, asList: layout == .list, close: { state.openPopover = nil })
             }
             // Like a stack in the macOS Dock: Options ▸, then Open.
             .liveContextMenu {
                 Menu("Options") {
+                    StackMenuItems(item: item)
+                    Divider()
                     Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                 }
@@ -626,67 +649,6 @@ struct FolderTile: View {
                 Button("Open “\(item.displayName)”") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
             }
-    }
-}
-
-struct FolderStackView: View {
-    let path: String
-    let close: () -> Void
-    let urls: [URL]
-    private let cols = 5
-    private let cell: CGFloat = 88
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(FileManager.default.displayName(atPath: path)).font(.headline)
-                Spacer()
-                Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)); close() }
-            }
-            if urls.isEmpty {
-                Text("Folder is empty").foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 80)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 6), count: cols), spacing: 10) {
-                        ForEach(urls, id: \.self) { url in
-                            Button {
-                                NSWorkspace.shared.open(url)
-                                close()
-                            } label: {
-                                VStack(spacing: 4) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                        .resizable().interpolation(.high).frame(width: 52, height: 52)
-                                    Text(url.lastPathComponent)
-                                        .font(.system(size: 11))
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.center)
-                                        .frame(width: cell - 4, height: 28, alignment: .top)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .liveOnDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-                        }
-                    }
-                }
-                .frame(height: min(420, CGFloat((urls.count + cols - 1) / cols) * 98 + 4))
-            }
-        }
-        .padding(14)
-        .frame(width: CGFloat(cols) * cell + CGFloat(cols - 1) * 6 + 28)
-    }
-
-    static func load(_ path: String) -> [URL] {
-        let url = URL(fileURLWithPath: path)
-        let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .contentModificationDateKey]
-        let list = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
-                                                                  options: [.skipsHiddenFiles])) ?? []
-        func date(_ u: URL) -> Date {
-            let v = try? u.resourceValues(forKeys: Set(keys))
-            return v?.addedToDirectoryDate ?? v?.contentModificationDate ?? .distantPast
-        }
-        return Array(list.sorted { date($0) > date($1) }.prefix(80))
     }
 }
 

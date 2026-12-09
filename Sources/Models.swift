@@ -104,6 +104,10 @@ struct DockItem: Codable, Identifiable, Hashable {
     var path: String?
     var widget: WidgetKind?
     var config: [String: String]?
+    /// Folders only: how the folder opens and how it is sorted (nil = Automatic, Date Added). Optional so a
+    /// config.json from before stacks still decodes, and so untouched folders stay as they were in the file.
+    var stackStyle: StackStyle?
+    var stackSort: StackSort?
 
     static func app(_ path: String) -> DockItem { DockItem(kind: .app, path: path) }
     static func folder(_ path: String) -> DockItem { DockItem(kind: .folder, path: path) }

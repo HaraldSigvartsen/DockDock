@@ -40,7 +40,7 @@ What people have in their fingers, and what we must match:
 | --- | --- |
 | Right-click menu: app windows, Options ▸ (Keep in Dock, Show in Finder), Hide, Quit | 🟡 2.2: layout done, window list needs Accessibility |
 | Hold ⌥ for Force Quit (and Hide Others) | ✅ 2.2 |
-| Folders as stacks: fan, grid or list, sorting, "Open in Finder" | ⬜ we have a plain folder popover |
+| Folders as stacks: fan, grid or list, sorting, "Open in Finder" | ✅ 2.4 (fan needs the dock at the bottom) |
 | Keyboard access (⌃Fn A, arrows, ↑ for the menu, type to select) | ⬜ |
 | Recent items per app | ⬜ |
 | Progress and bounce while launching, badges incl. counts | 🟡 bounce and badges, no progress |

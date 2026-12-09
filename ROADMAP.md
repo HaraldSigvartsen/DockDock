@@ -5,7 +5,7 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 ## Now (2.4: "feels like macOS")
 
-- [ ] **Stacks:** folders as fan, grid or list, sorted by name/date/kind, with "Open in Finder". L — agent `stacks`
+- [x] **Stacks:** folders as fan, grid or list, sorted by name/date/kind, with "Open in Finder". L — agent `stacks`
 - [ ] **Keyboard access:** ⌃Fn A focuses the dock, arrows move, Return opens, ↑ opens the menu, type to select, Esc leaves. L — agent `keyboard`
 - [x] **Preview buttons:** close and minimise on each window thumbnail; middle-click closes. M — agent `previews`
 - [x] **Hide when a window covers it** as a visibility mode (Intellihide), per dock. M — agent `intellihide`

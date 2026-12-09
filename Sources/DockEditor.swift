@@ -806,6 +806,7 @@ private struct DEInspector: View {
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 200)
                 }
+                if item.kind == .folder { StackSettingsRows(itemID: item.id) }
                 Row(title: "Icon tint", subtitle: item.config?["tint"] == nil ? "Original colors" : "Shades of one color") {
                     DETintPicker(itemID: item.id, hex: item.config?["tint"], accent: store.dock(dockID).theme.accent.color)
                 }
