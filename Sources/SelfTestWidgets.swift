@@ -8,6 +8,7 @@ enum SelfTestWidgets {
         registration(check)
         rendering(check)
         slice1(check)
+        slice2(check)
     }
 
     /// Every new widget has a unique id, a name, a known category, a WidgetKind case and a view for each part it declares.
@@ -100,5 +101,74 @@ enum SelfTestWidgets {
         let still = sampler.isRunning
         sampler.release(); sampler.release()
         check(still && !sampler.isRunning, "a shared sampler runs until the last widget leaves and then stops (idle stays idle)")
+    }
+
+    // MARK: Slice 2: Wi-Fi, VPN, Local IP, Top Processes, About This Mac, Time Machine, Sleep & Screen Saver
+
+    private static func slice2(_ check: (Bool, String) -> Void) {
+        check(NWWifi.bars(rssi: -50) == 4 && NWWifi.bars(rssi: -60) == 3 && NWWifi.bars(rssi: -70) == 2 && NWWifi.bars(rssi: -80) == 1
+              && NWWifi.bars(rssi: -95) == 0 && NWWifi.bars(rssi: 0) == 0, "Wi-Fi signal strength maps to 0 to 4 bars")
+        let off = NWWifiInfo(powered: false, ssid: nil, rssi: 0, rate: 0, channel: nil)
+        let hidden = NWWifiInfo(powered: true, ssid: nil, rssi: -60, rate: 300, channel: 6)
+        let idle = NWWifiInfo(powered: true, ssid: nil, rssi: 0, rate: 0, channel: nil)
+        check(NWWifi.name(off) == "Wi-Fi off" && NWWifi.name(idle) == "Not connected" && NWWifi.name(hidden) == "Wi-Fi"
+              && NWWifi.name(NWWifiModel.sample) == "Home" && NWWifi.quality(-50) == "Excellent",
+              "Wi-Fi says off, not connected, or falls back to \"Wi-Fi\" when macOS hides the network name")
+
+        let nc = """
+        Available network connection services in the current set (*=enabled):
+        * (Connected)      3F1A0E2C-1111-2222-3333-444455556666 VPN (com.apple.vpn.ikev2) "Work VPN"      [VPN:IKEv2]
+        * (Disconnected)   9A9A0E2C-1111-2222-3333-444455556666 VPN (com.cisco.anyconnect) "Cisco, Home"   [VPN:com.cisco]
+          (Connecting)     8B8B0E2C-1111-2222-3333-444455556666 VPN (com.example) "Café VPN" [VPN]
+        * (Weird)          0000 VPN "x" [VPN]
+        """
+        let vpns = NWVPN.parse(nc)
+        check(vpns.map(\.name) == ["Work VPN", "Cisco, Home", "Café VPN"] && vpns.map(\.state) == ["Connected", "Disconnected", "Connecting"]
+              && NWVPN.parse("Available network connection services in the current set (*=enabled):\n").isEmpty,
+              "VPN services are read from scutil's list (names with commas and accents, unknown states skipped)")
+        check(NWVPN.summary(vpns) == ("Work VPN", true) && NWVPN.summary([vpns[1]]) == ("Off", false) && NWVPN.summary([]) == ("No VPN", false)
+              && NWVPN.summary([vpns[2]]).text == "Connecting…", "the VPN tile says which VPN is on, Off, or No VPN")
+
+        let addrs = [NWAddress(name: "utun4", address: "10.8.0.2", v6: false), NWAddress(name: "en1", address: "10.0.0.5", v6: false),
+                     NWAddress(name: "en0", address: "fd00::1", v6: true), NWAddress(name: "en0", address: "192.168.1.9", v6: false)]
+        check(NWLocalIP.primary(addrs)?.address == "192.168.1.9" && NWLocalIP.primary(Array(addrs.prefix(2)))?.address == "10.0.0.5"
+              && NWLocalIP.primary([addrs[0]])?.address == "10.8.0.2" && NWLocalIP.primary([addrs[2]]) == nil,
+              "the local address shown is en0's IPv4, then another en*, then any IPv4")
+        check(NWLocalIP.isLinkLocal("169.254.3.4") && NWLocalIP.isLinkLocal("fe80::1") && !NWLocalIP.isLinkLocal("192.168.0.1")
+              && NWLocalIP.kind("utun2") == "Tunnel / VPN" && NWLocalIP.kind("en0") == "Primary",
+              "link-local addresses are hidden and interfaces get a readable kind")
+        check(NWLocalIP.read().allSatisfy { !NWLocalIP.isLinkLocal($0.address) && $0.name != "lo0" }, "listing this Mac's addresses skips loopback and link-local")
+
+        let ps = """
+          12.5   204800 WindowServer
+           0.0     1024 Google Chrome Helper
+          30,0   512000 Google Chrome Helper
+           1.5    90000 Finder
+        garbage line
+        """
+        let procs = NWProcesses.parse(ps)
+        check(procs.count == 4 && procs[2].cpu == 30 && procs[2].name == "Google Chrome Helper", "ps output is parsed (names with spaces, decimal commas, junk skipped)")
+        check(NWProcesses.topCPU(procs, 2).map(\.name) == ["Google Chrome Helper", "WindowServer"] && NWProcesses.topCPU(procs, 1).first?.cpu == 30
+              && NWProcesses.topMemory(procs, 1).first?.name == "Google Chrome Helper" && NWProcesses.topMemory(procs, 1).first?.rssKB == 513_024
+              && NWProcesses.memory(1_000_000) == "1 GB", "helper processes of one app are added up before ranking")
+
+        check(NWAbout.shortChip("Apple M5 Pro") == "M5 Pro" && NWAbout.shortChip("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz") == "Intel Core i7-9750H"
+              && NWAbout.memory(25_769_803_776) == "24 GB", "chip and memory names are shortened for the tile")
+        let about = NWAbout.read()
+        check(!about.chip.isEmpty && about.cores > 0 && about.os.hasPrefix("macOS ") && about.memory.hasSuffix("GB"), "this Mac describes itself (\(about.chip), \(about.memory))")
+
+        let d1 = Date(timeIntervalSince1970: 1_780_000_000), d2 = d1.addingTimeInterval(86400)
+        let prefs: [String: Any] = ["Destinations": [["SnapshotDates": [d1], "LastKnownVolumeName": "Old"],
+                                                      ["SnapshotDates": [d1, d2], "LastKnownVolumeName": "Backup"]]]
+        let tm = NWTimeMachine.parse(prefs)
+        check(tm.last == d2 && tm.destination == "Backup" && tm.configured, "Time Machine's newest backup is found across destinations")
+        let none = NWTimeMachine.parse([:])
+        check(none.last == nil && !none.configured && NWTimeMachine.parse(["Destinations": [["LastKnownVolumeName": "X"]]]).configured,
+              "Time Machine says not set up when there are no destinations")
+        check(NWTimeMachine.color(d1, now: d1.addingTimeInterval(86400), base: .blue) == .blue
+              && NWTimeMachine.color(d1, now: d1.addingTimeInterval(8 * 86400), base: .blue) == .orange
+              && NWTimeMachine.color(d1, now: d1.addingTimeInterval(40 * 86400), base: .blue) == .red, "a stale backup turns orange after a week and red after a month")
+        check(NWPower.actions.map(\.id) == ["display", "saver", "sleep"] && NWPower.actions.allSatisfy { !$0.title.isEmpty && !$0.hint.isEmpty },
+              "the sleep widget only offers display sleep, screen saver and sleep (nothing that loses work)")
     }
 }

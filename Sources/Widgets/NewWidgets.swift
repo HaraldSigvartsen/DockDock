@@ -12,6 +12,14 @@ enum NewWidgets {
         WidgetSpec(raw: "memory", title: "Memory", symbol: "memorychip", category: "Mac", hasPopover: true),
         WidgetSpec(raw: "thermal", title: "Thermal State", symbol: "thermometer.medium", category: "Mac", hasPopover: true),
         WidgetSpec(raw: "volumes", title: "Volumes", symbol: "externaldrive", category: "Mac", widthFactor: 1.7, hasPopover: true),
+        // Mac (network and info)
+        WidgetSpec(raw: "wifi", title: "Wi-Fi", symbol: "wifi", category: "Mac", widthFactor: 1.3, hasPopover: true),
+        WidgetSpec(raw: "vpn", title: "VPN", symbol: "lock.shield", category: "Controls", widthFactor: 1.3, hasPopover: true),
+        WidgetSpec(raw: "localIP", title: "Local IP", symbol: "network", category: "Mac", widthFactor: 1.6, hasPopover: true),
+        WidgetSpec(raw: "topProcesses", title: "Top Processes", symbol: "list.number", category: "Mac", widthFactor: 1.4, hasPopover: true),
+        WidgetSpec(raw: "aboutMac", title: "About This Mac", symbol: "laptopcomputer", category: "Mac", widthFactor: 1.5, hasPopover: true),
+        WidgetSpec(raw: "timeMachine", title: "Time Machine", symbol: "clock.arrow.circlepath", category: "Mac", widthFactor: 1.5, hasPopover: true),
+        WidgetSpec(raw: "powerActions", title: "Sleep & Screen Saver", symbol: "moon.zzz", category: "Controls", hasPopover: true, hoverLabel: true),
     ]
 
     @ViewBuilder static func view(_ raw: String, ctx: WidgetContext) -> some View {
@@ -21,6 +29,13 @@ enum NewWidgets {
         case "memory": MemoryWidget(ctx: ctx)
         case "thermal": ThermalWidget(ctx: ctx)
         case "volumes": VolumesWidget(ctx: ctx)
+        case "powerActions": PowerActionsWidget(ctx: ctx)
+        case "timeMachine": TimeMachineWidget(ctx: ctx)
+        case "aboutMac": AboutMacWidget(ctx: ctx)
+        case "topProcesses": TopProcessesWidget(ctx: ctx)
+        case "localIP": LocalIPWidget(ctx: ctx)
+        case "vpn": VPNWidget(ctx: ctx)
+        case "wifi": WifiWidget(ctx: ctx)
         default: EmptyView()
         }
     }
@@ -32,6 +47,13 @@ enum NewWidgets {
         case "memory": MemoryWidgetMenu(ctx: ctx)
         case "thermal": ThermalWidgetMenu(ctx: ctx)
         case "volumes": VolumesWidgetMenu(ctx: ctx)
+        case "powerActions": PowerActionsWidgetMenu(ctx: ctx)
+        case "timeMachine": TimeMachineWidgetMenu(ctx: ctx)
+        case "aboutMac": AboutMacWidgetMenu(ctx: ctx)
+        case "topProcesses": TopProcessesWidgetMenu(ctx: ctx)
+        case "localIP": LocalIPWidgetMenu(ctx: ctx)
+        case "vpn": VPNWidgetMenu(ctx: ctx)
+        case "wifi": WifiWidgetMenu(ctx: ctx)
         default: EmptyView()
         }
     }
@@ -43,6 +65,13 @@ enum NewWidgets {
         case "memory": MemoryWidgetPopover(ctx: ctx)
         case "thermal": ThermalWidgetPopover(ctx: ctx)
         case "volumes": VolumesWidgetPopover(ctx: ctx)
+        case "powerActions": PowerActionsWidgetPopover(ctx: ctx)
+        case "timeMachine": TimeMachineWidgetPopover(ctx: ctx)
+        case "aboutMac": AboutMacWidgetPopover(ctx: ctx)
+        case "topProcesses": TopProcessesWidgetPopover(ctx: ctx)
+        case "localIP": LocalIPWidgetPopover(ctx: ctx)
+        case "vpn": VPNWidgetPopover(ctx: ctx)
+        case "wifi": WifiWidgetPopover(ctx: ctx)
         default: EmptyView()
         }
     }

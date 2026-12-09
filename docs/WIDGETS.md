@@ -44,13 +44,13 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **b
 | Memory (pressure, app/wired/compressed, swap) | CoolDock-style | no | S | have (`memory`) |
 | Thermal State and Low Power Mode | ours | no | S | have (`thermal`) |
 | Volumes (free space per disk) | ours | no | S | have (`volumes`) |
-| Wi-Fi (signal, rate, name) | CoolDock-style | name needs Location, degrades | M | building |
-| VPN state and toggle | ours | no | S | building |
-| Local IP (click to copy) | ours | no | S | building |
-| Top Processes | ours | no | S | building |
-| About This Mac (chip, RAM, macOS, serial) | ours | no | S | building |
-| Time Machine (last backup, Back Up Now) | ours | no | S | building |
-| Sleep & Screen Saver actions | ours | no | S | building |
+| Wi-Fi (signal, rate, name) | CoolDock-style | name needs Location, degrades | M | have (`wifi`) |
+| VPN state and toggle | ours | no | S | have (`vpn`) |
+| Local IP (click to copy) | ours | no | S | have (`localIP`) |
+| Top Processes | ours | no | S | have (`topProcesses`) |
+| About This Mac (chip, RAM, macOS, serial) | ours | no | S | have (`aboutMac`) |
+| Time Machine (last backup, Back Up Now) | ours | no | S | have (`timeMachine`) |
+| Sleep & Screen Saver actions | ours | no | S | have (`powerActions`) |
 | Hidden Files toggle | CoolDock-style | no | S | building |
 | Desktop Icons toggle | ours | no | S | building |
 | Dice & Coin (2d6+3 notation) | ours | no | S | building |

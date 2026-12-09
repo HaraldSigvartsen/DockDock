@@ -20,6 +20,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case micMute, soundDevices, showDesktop, eject, inputSource, calculator, snippets, qrCode, speedTest
     // Widgets in NewWidgets*.swift (registered in NewWidgets.swift)
     case batteryHealth, cpuCores, memory, thermal, volumes
+    case wifi, vpn, localIP, topProcesses, aboutMac, timeMachine, powerActions
     var id: String { rawValue }
 
     /// Registry entry for add-on widgets (nil for the built-in ones).
