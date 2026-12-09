@@ -13,7 +13,7 @@ is the rulebook every agent and every scheduled run follows. Read it fully befor
    (or a new one called from `SelfTest.swift`; keep edits to the shared SelfTest.swift to one added line).
 5. Gate (all must pass): `./build.sh` builds; `DOCKDOCK_SUPPORT_DIR=<empty temp dir> build/DockDock.app/Contents/MacOS/DockDock --selftest`
    prints `selftest: PASS`; nothing in the diff weakens a test or a threshold; CHANGELOG.md has a line under "Unreleased".
-6. Merge: rebase on `origin/main`, rerun the gate, fast-forward `main`, `git push origin main`. Tick the item in ROADMAP.md.
+6. Merge: rebase on `origin/main` (CHANGELOG.md and ROADMAP.md conflicts: keep both sides' lines), rerun the gate, fast-forward `main`, `git push origin main`. Tick the item in ROADMAP.md.
    If the gate fails twice, leave the branch pushed as `auto/<slug>`, write why in ROADMAP.md under the item, move on.
 7. Remove the worktree when merged. One item per run; stop after it.
 
