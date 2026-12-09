@@ -15,7 +15,7 @@ full list, so the "CoolDock" column is a best guess.
 state instead of failing, no timers or polling while the widget isn't on screen, no network calls (so no public-IP,
 stock or sports widgets until Harald decides otherwise). Pure logic gets a check in `Sources/SelfTestWidgets.swift`.
 
-Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **building** (this branch), **later**,
+Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **later**,
 **skip** (with the reason).
 
 ## Widgets DockDock already had
@@ -72,7 +72,7 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **b
 | Home, Find My | macOS | HomeKit / private | L | skip |
 | Maps / Transit | macOS | network, Location | L | skip |
 | Freeform | macOS | no API | L | skip |
-| Tips | macOS | no | S | building (Mac Tips) |
+| Tips | macOS | no | S | have (`macTips`, see Mac Tips) |
 | Shortcuts | macOS | no | S | have |
 | Weather radar | VISION.md | network | M | later |
 | Music queue | VISION.md | Automation | M | later |
