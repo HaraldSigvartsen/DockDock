@@ -328,9 +328,7 @@ final class KeyboardAccess {
                 AppActions.openFromDock(path: path, app: RunningApps.shared.app(forPath: path), state: st, settings: env)
             case .folder:
                 end(restoreFocus: false)
-                // As FolderTile's tap does.
-                st.folderContents[path] = FolderStackView.load(path)
-                st.togglePopover("folder-" + item.id.uuidString)
+                st.toggleFolder(item)
             case .widget:
                 let kind = item.widget ?? .clock
                 if kind == .trash {

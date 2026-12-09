@@ -618,13 +618,7 @@ struct FolderTile: View {
                         show: hovered && settings.showLabels && state.openPopover != pid && state.draggingID == nil,
                         edge: settings.edge, lift: lift)
             .contentShape(Rectangle())
-            .onTapGesture {
-                // Listed on open, not ahead of time: a folder nobody clicks is never read.
-                if state.openPopover != pid {
-                    state.folderContents[path] = StackLogic.list(path: path, sort: item.resolvedStackSort)
-                }
-                state.togglePopover(pid)
-            }
+            .onTapGesture { state.toggleFolder(item) }
             .onChange(of: state.openPopover) { _, open in
                 if open == pid {
                     let l = state.folderContents[path] ?? StackListing()

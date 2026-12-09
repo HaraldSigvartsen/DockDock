@@ -122,6 +122,16 @@ final class DockState: ObservableObject {
                 set: { if !$0 && self.openPopover == id { self.openPopover = nil } })
     }
 
+    /// A click (or Return, in keyboard mode) on a folder: opens its stack, or closes it again.
+    func toggleFolder(_ item: DockItem) {
+        let pid = "folder-" + item.id.uuidString, path = item.path ?? ""
+        // Listed on open, not ahead of time: a folder nobody clicks is never read.
+        if openPopover != pid {
+            folderContents[path] = StackLogic.list(path: path, sort: item.resolvedStackSort)
+        }
+        togglePopover(pid)
+    }
+
     func togglePopover(_ id: String) {
         if openPopover == id { openPopover = nil; return }
         NSApp.activate(ignoringOtherApps: true)
