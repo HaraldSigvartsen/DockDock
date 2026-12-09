@@ -128,6 +128,7 @@ To publish a release, raise `CFBundleShortVersionString` in `Resources/Info.plis
 | --- | --- |
 | <kbd>⌃⌥⌘D</kbd> | Show or hide all docks |
 | <kbd>⌃⌥⌘E</kbd> | Turn edit mode on or off |
+| <kbd>⌃⌥D</kbd> | Keyboard access: arrows move along the dock, <kbd>Return</kbd> opens, <kbd>↑</kbd> opens the menu, type a name to jump to it, <kbd>Esc</kbd> leaves (the shortcut can be changed in Settings) |
 | <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd> | Switch profile in the dock under the pointer (or the first dock) |
 
 ## 🔐 Permissions

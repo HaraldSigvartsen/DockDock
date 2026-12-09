@@ -273,6 +273,17 @@ struct DockBar: View {
             ForEach(Array(state.entries.enumerated()), id: \.element.id) { i, e in
                 EntryView(entry: e, scale: i < layout.scales.count ? layout.scales[i] : 1,
                           hovered: layout.hoveredIndex == i && !state.menuOpen, state: state, settings: settings, lift: layout.lift(i))
+                    .overlay {
+                        // Keyboard mode: the ring follows the selected item, lift included.
+                        if state.keyboardID == e.id {
+                            RoundedRectangle(cornerRadius: g.size * 0.24, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.95), lineWidth: 2.5)
+                                .shadow(color: settings.theme.accent.color, radius: 4)
+                                .padding(-3)
+                                .offset(edge.awayOffset(layout.lift(i)))
+                                .allowsHitTesting(false)
+                        }
+                    }
                     // Vertical docks: items narrower than the bar sit centred across it at rest.
                     .padding(Edge.Set(side), g.vertical ? max(0, (g.crossSize - (e.cross > 0 ? e.cross : g.size)) / 2) : 0)
                     .zIndex(layout.hoveredIndex == i ? 1 : 0)
@@ -493,13 +504,7 @@ struct AppTile: View {
                                enabled: settings.global.windowPreviews, delay: settings.global.windowPreviewDelay)
     }
 
-    private func open() {
-        if settings.clickActiveToHide, let app, app.isActive { app.hide(); return }
-        if app == nil && settings.dock.bounceOnLaunch { state.bounce(path: key, times: 2) }
-        let cfg = NSWorkspace.OpenConfiguration()
-        cfg.activates = true
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: cfg)
-    }
+    private func open() { AppActions.openFromDock(path: path, app: app, state: state, settings: settings) }
 
     /// Laid out like the macOS Dock's menu: the app's windows (added when the menu opens, see `DockMenuWindows`),
     /// Options ▸, then Show, Close All Windows, Hide and Quit, with ⌥ turning Hide into Hide Others and Quit into

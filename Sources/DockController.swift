@@ -101,6 +101,8 @@ final class DockState: ObservableObject {
     var popoverCount = 0
     /// A right-click menu is open: the dock holds still (no magnification changes, no labels) until it closes.
     @Published var menuOpen = false
+    /// Keyboard mode (see KeyboardAccess.swift): the entry id the selection ring is on, nil while the keyboard isn't on this dock.
+    @Published var keyboardID: String?
 
     init(dockID: UUID) { self.dockID = dockID }
 
@@ -294,6 +296,7 @@ final class DockController: NSObject {
 
     /// Stops the frame loop and observers and removes the panel. Called when the dock is deleted or turned off.
     func teardown() {
+        if KeyboardAccess.shared.controller === self { KeyboardAccess.shared.end(restoreFocus: false) }
         displayLink?.invalidate()
         displayLink = nil
         cancellables.removeAll()
@@ -639,8 +642,10 @@ final class DockController: NSObject {
 
         let active = state.visible && (state.hovering ? expandedRect() : barRect()).contains(mouse)
         let jiggling = JiggleMode.shared.active
+        // Keyboard mode keeps the dock out (even auto-hidden) and magnifies the selected item as if the pointer were on it.
+        let keyboard = state.keyboardID != nil
         let busy = state.popoverCount > 0 || state.openPopover != nil || state.draggingID != nil || state.moving
-            || WindowPreview.isVisible || jiggling
+            || WindowPreview.isVisible || jiggling || keyboard
 
         // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
         // pointer is pushed against the edge; a floating dock stays hidden.
@@ -664,7 +669,7 @@ final class DockController: NSObject {
         if fullScreen && d.edge == .floating && !hotkeyOverride { want = false }
         if busy && state.visible { want = true }
         // Editing on screen brings out every dock, auto-hidden or hidden with the hotkey.
-        if jiggling { want = true }
+        if jiggling || keyboard { want = true }
 
         if want != state.visible {
             if pendingTarget != want { pendingTarget = want; pendingSince = Date() }
@@ -687,8 +692,18 @@ final class DockController: NSObject {
 
         // Smoothed magnification: ease the amount in/out instead of snapping.
         // No magnification while editing on screen, so the remove badges hold still under the pointer.
-        let inBand = active && bandRect().contains(mouse) && state.draggingID == nil && !state.moving && !jiggling
-        if inBand { magX = mainAxisPosition(mouse) }
+        let inBand = keyboard || (active && bandRect().contains(mouse) && state.draggingID == nil && !state.moving && !jiggling)
+        // Smoothing rate: 18/s by default, scaled by the dock's animation speed.
+        let k = 1 - exp(-dt * 18 * min(4, max(0.1, d.hoverSpeed)))
+        if keyboard {
+            // The selected item stands in for the pointer; the magnification glides to it as the selection moves.
+            if let i = state.entries.firstIndex(where: { $0.id == state.keyboardID }) {
+                let goal = KeyboardNav.restCenter(of: i, entries: state.entries, g: state.geo)
+                magX = magAmount < 0.01 || abs(goal - magX) < 0.25 ? goal : magX + (goal - magX) * k
+            }
+        } else if inBand {
+            magX = mainAxisPosition(mouse)
+        }
         // Over an item that doesn't magnify (a widget) the wave eases away instead of leaving the widget flat
         // in the middle of a wave.
         var overPlain = false
@@ -700,8 +715,6 @@ final class DockController: NSObject {
             }
         }
         let target: CGFloat = inBand && !overPlain ? 1 : 0
-        // Smoothing rate: 18/s by default, scaled by the dock's animation speed.
-        let k = 1 - exp(-dt * 18 * min(4, max(0.1, d.hoverSpeed)))
         magAmount += (target - magAmount) * k
         if abs(target - magAmount) < 0.003 { magAmount = target }
 

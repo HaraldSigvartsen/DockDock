@@ -210,9 +210,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func registerHotkeys() {
         let hk = HotKeys.shared
         hk.unregisterAll()
-        guard Store.shared.settings.hotkeysEnabled else { return }
+        guard Store.shared.settings.hotkeysEnabled else { KeyboardAccess.shared.end(restoreFocus: false); return }
         hk.register(id: 1, keyCode: kVK_ANSI_D, modifiers: HotKeys.mods) { [weak self] in self?.toggleAllDocks() }
         hk.register(id: 2, keyCode: kVK_ANSI_E, modifiers: HotKeys.mods) { JiggleMode.shared.toggle() }
+        if Store.shared.settings.keyboardAccess {
+            let s = Store.shared.settings.keyboardShortcut
+            hk.register(id: 3, keyCode: s.keyCode, modifiers: s.modifiers) { KeyboardAccess.shared.toggle() }
+        } else {
+            KeyboardAccess.shared.end(restoreFocus: false)
+        }
         for (i, key) in HotKeys.numberKeys.enumerated() {
             hk.register(id: UInt32(10 + i), keyCode: key, modifiers: HotKeys.mods) { [weak self] in
                 guard let target = self?.profileTarget() else { return }

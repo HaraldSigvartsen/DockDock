@@ -541,6 +541,9 @@ struct DockSettings: Codable, Equatable {
     var scrollToSwitchProfile: Bool = true
     var dragOutToRemove: Bool = true
     var hotkeysEnabled: Bool = true
+    /// Keyboard access: a global shortcut focuses a dock so arrows, Return and type-to-select work it (KeyboardAccess.swift).
+    var keyboardAccess: Bool = true
+    var keyboardShortcut: KeyShortcut = .default
     var replaceSystemDock: Bool = false
     var showBadges: Bool = true
     var peekOnBadge: Bool = true
@@ -569,6 +572,7 @@ struct DockSettings: Codable, Equatable {
         showProfileSwitcher = v(.showProfileSwitcher, d.showProfileSwitcher)
         scrollToSwitchProfile = v(.scrollToSwitchProfile, d.scrollToSwitchProfile)
         dragOutToRemove = v(.dragOutToRemove, d.dragOutToRemove); hotkeysEnabled = v(.hotkeysEnabled, d.hotkeysEnabled)
+        keyboardAccess = v(.keyboardAccess, d.keyboardAccess); keyboardShortcut = v(.keyboardShortcut, d.keyboardShortcut)
         replaceSystemDock = v(.replaceSystemDock, d.replaceSystemDock)
         showBadges = v(.showBadges, d.showBadges); peekOnBadge = v(.peekOnBadge, d.peekOnBadge)
         showMenuBarIcon = v(.showMenuBarIcon, d.showMenuBarIcon)

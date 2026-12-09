@@ -1324,6 +1324,20 @@ struct ShortcutsPage: View {
                     })).labelsHidden().toggleStyle(.switch)
                 }
                 Row(title: "Show / hide all Docks") { KeyCaps(keys: ["⌃", "⌥", "⌘", "D"]) }
+                Row(title: "Keyboard access",
+                    subtitle: "Puts the keyboard on the Dock under the pointer, like ⌃Fn A on the macOS Dock. ← → move (↑ ↓ on a side Dock), Return or Space opens, ↑ opens the menu (↓ on a top Dock), type a name to jump to it, Esc leaves.") {
+                    Toggle("", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
+                        store.config.settings.keyboardAccess = $0
+                        AppDelegate.shared.registerHotkeys()
+                    })).labelsHidden().toggleStyle(.switch)
+                }
+                if store.settings.keyboardAccess {
+                    Row(title: "Keyboard access shortcut", subtitle: "Click it to record another. Needs ⌃, ⌥ or ⌘.") {
+                        ShortcutRecorder(shortcut: Binding(get: { store.settings.keyboardShortcut }, set: {
+                            store.config.settings.keyboardShortcut = $0
+                        }))
+                    }
+                }
                 Row(title: "Edit the Docks on screen",
                     subtitle: "Items wiggle: drag to reorder, × removes, click to rename or tint. Esc finishes.") {
                     KeyCaps(keys: ["⌃", "⌥", "⌘", "E"])

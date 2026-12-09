@@ -5,6 +5,18 @@ import ApplicationServices
 enum AppActions {
     static let finderID = "com.apple.finder"
 
+    /// A click on an app's icon in a dock (shared with keyboard access): hides the app when it's the active one and the
+    /// setting says so, otherwise opens or brings it forward, bouncing the icon while it launches.
+    static func openFromDock(path: String, app: NSRunningApplication?, state: DockState, settings: DockEnv) {
+        if settings.clickActiveToHide, let app, app.isActive { app.hide(); return }
+        if app == nil && settings.dock.bounceOnLaunch {
+            state.bounce(path: URL(fileURLWithPath: path).standardizedFileURL.path, times: 2)
+        }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: cfg)
+    }
+
     static func isFinder(_ app: NSRunningApplication) -> Bool { app.bundleIdentifier == finderID }
 
     /// Finder can't be quit the normal way, so its menu offers "Lukk alle vinduer" instead.
