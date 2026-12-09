@@ -20,6 +20,12 @@ enum NewWidgets {
         WidgetSpec(raw: "aboutMac", title: "About This Mac", symbol: "laptopcomputer", category: "Mac", widthFactor: 1.5, hasPopover: true),
         WidgetSpec(raw: "timeMachine", title: "Time Machine", symbol: "clock.arrow.circlepath", category: "Mac", widthFactor: 1.5, hasPopover: true),
         WidgetSpec(raw: "powerActions", title: "Sleep & Screen Saver", symbol: "moon.zzz", category: "Controls", hasPopover: true, hoverLabel: true),
+        // Toggles and small tools
+        WidgetSpec(raw: "hiddenFiles", title: "Hidden Files", symbol: "eye", category: "Controls", hoverLabel: true),
+        WidgetSpec(raw: "desktopIcons", title: "Desktop Icons", symbol: "menubar.dock.rectangle", category: "Controls", hoverLabel: true),
+        WidgetSpec(raw: "dice", title: "Dice & Coin", symbol: "dice", category: "Productivity", hasPopover: true, hoverLabel: true),
+        WidgetSpec(raw: "generator", title: "Generators", symbol: "wand.and.stars", category: "Productivity", hasPopover: true, hoverLabel: true),
+        WidgetSpec(raw: "textTools", title: "Text Tools", symbol: "textformat", category: "Files & Content", hasPopover: true, hoverLabel: true),
     ]
 
     @ViewBuilder static func view(_ raw: String, ctx: WidgetContext) -> some View {
@@ -30,6 +36,11 @@ enum NewWidgets {
         case "thermal": ThermalWidget(ctx: ctx)
         case "volumes": VolumesWidget(ctx: ctx)
         case "powerActions": PowerActionsWidget(ctx: ctx)
+        case "hiddenFiles": HiddenFilesWidget(ctx: ctx)
+        case "desktopIcons": DesktopIconsWidget(ctx: ctx)
+        case "dice": DiceWidget(ctx: ctx)
+        case "generator": GeneratorWidget(ctx: ctx)
+        case "textTools": TextToolsWidget(ctx: ctx)
         case "timeMachine": TimeMachineWidget(ctx: ctx)
         case "aboutMac": AboutMacWidget(ctx: ctx)
         case "topProcesses": TopProcessesWidget(ctx: ctx)
@@ -48,6 +59,11 @@ enum NewWidgets {
         case "thermal": ThermalWidgetMenu(ctx: ctx)
         case "volumes": VolumesWidgetMenu(ctx: ctx)
         case "powerActions": PowerActionsWidgetMenu(ctx: ctx)
+        case "hiddenFiles": HiddenFilesWidgetMenu(ctx: ctx)
+        case "desktopIcons": DesktopIconsWidgetMenu(ctx: ctx)
+        case "dice": DiceWidgetMenu(ctx: ctx)
+        case "generator": GeneratorWidgetMenu(ctx: ctx)
+        case "textTools": TextToolsWidgetMenu(ctx: ctx)
         case "timeMachine": TimeMachineWidgetMenu(ctx: ctx)
         case "aboutMac": AboutMacWidgetMenu(ctx: ctx)
         case "topProcesses": TopProcessesWidgetMenu(ctx: ctx)
@@ -66,6 +82,9 @@ enum NewWidgets {
         case "thermal": ThermalWidgetPopover(ctx: ctx)
         case "volumes": VolumesWidgetPopover(ctx: ctx)
         case "powerActions": PowerActionsWidgetPopover(ctx: ctx)
+        case "dice": DiceWidgetPopover(ctx: ctx)
+        case "generator": GeneratorWidgetPopover(ctx: ctx)
+        case "textTools": TextToolsWidgetPopover(ctx: ctx)
         case "timeMachine": TimeMachineWidgetPopover(ctx: ctx)
         case "aboutMac": AboutMacWidgetPopover(ctx: ctx)
         case "topProcesses": TopProcessesWidgetPopover(ctx: ctx)
@@ -82,6 +101,7 @@ enum NewWidgets {
     /// Clean up per-instance state when a widget is removed from the dock.
     static func didRemove(_ raw: String, id: UUID) {
         switch raw {
+        case "dice": NWDiceModel.shared.forget(id)
         default: break
         }
     }

@@ -51,11 +51,11 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **b
 | About This Mac (chip, RAM, macOS, serial) | ours | no | S | have (`aboutMac`) |
 | Time Machine (last backup, Back Up Now) | ours | no | S | have (`timeMachine`) |
 | Sleep & Screen Saver actions | ours | no | S | have (`powerActions`) |
-| Hidden Files toggle | CoolDock-style | no | S | building |
-| Desktop Icons toggle | ours | no | S | building |
-| Dice & Coin (2d6+3 notation) | ours | no | S | building |
-| Generators (UUID, password, lorem ipsum) | ours | no | S | building |
-| Text Tools (plain text, case, trim on the clipboard) | ours | no | S | building |
+| Hidden Files toggle | CoolDock-style | no | S | have (`hiddenFiles`) |
+| Desktop Icons toggle | ours | no | S | have (`desktopIcons`) |
+| Dice & Coin (2d6+3 notation) | ours | no | S | have (`dice`) |
+| Generators (UUID, password, lorem ipsum) | ours | no | S | have (`generator`) |
+| Text Tools (plain text, case, trim on the clipboard) | ours | no | S | have (`textTools`) |
 | Week Number (week, day of year, quarter) | ours | no | S | building |
 | Moon Phase | ours | no | S | building |
 | Mac Tips (keyboard shortcuts, one a day) | macOS (Tips) | no | S | building |

@@ -9,6 +9,7 @@ enum SelfTestWidgets {
         rendering(check)
         slice1(check)
         slice2(check)
+        slice3(check)
     }
 
     /// Every new widget has a unique id, a name, a known category, a WidgetKind case and a view for each part it declares.
@@ -170,5 +171,75 @@ enum SelfTestWidgets {
               && NWTimeMachine.color(d1, now: d1.addingTimeInterval(40 * 86400), base: .blue) == .red, "a stale backup turns orange after a week and red after a month")
         check(NWPower.actions.map(\.id) == ["display", "saver", "sleep"] && NWPower.actions.allSatisfy { !$0.title.isEmpty && !$0.hint.isEmpty },
               "the sleep widget only offers display sleep, screen saver and sleep (nothing that loses work)")
+    }
+
+    /// Deterministic random numbers, so a "random" check can't flake.
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    // MARK: Slice 3: Hidden Files, Desktop Icons, Dice & Coin, Generators, Text Tools
+
+    private static func slice3(_ check: (Bool, String) -> Void) {
+        check(NWFinderPrefs.truthy(true) == true && NWFinderPrefs.truthy("YES") == true && NWFinderPrefs.truthy("false") == false
+              && NWFinderPrefs.truthy(NSNumber(value: 0)) == false && NWFinderPrefs.truthy("maybe") == nil && NWFinderPrefs.truthy(nil) == nil,
+              "Finder preferences are read whether they're stored as booleans, numbers or YES/NO text")
+        check(NWFinderPrefs.writeArguments(NWFinderPrefs.hiddenFiles, on: true) == ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", "true"]
+              && NWFinderPrefs.writeArguments(NWFinderPrefs.desktopIcons, on: false).suffix(2) == ["-bool", "false"]
+              && NWFinderPrefs.desktopIcons.onByDefault && !NWFinderPrefs.hiddenFiles.onByDefault,
+              "the Finder toggles write the right preference (nothing is written in the self-test)")
+
+        check(NWDice.parse("d6") == NWDiceSpec(count: 1, sides: 6, modifier: 0) && NWDice.parse("3D6+2") == NWDiceSpec(count: 3, sides: 6, modifier: 2)
+              && NWDice.parse(" 2d10 - 1 ") == NWDiceSpec(count: 2, sides: 10, modifier: -1) && NWDice.parse("d1") == nil && NWDice.parse("0d6") == nil
+              && NWDice.parse("51d6") == nil && NWDice.parse("d6+x") == nil && NWDice.parse("six") == nil && NWDice.parse("") == nil,
+              "dice notation (d6, 3d6+2, 2d10-1) is parsed and nonsense or huge values are refused")
+        var g = Seeded(state: 42)
+        let spec = NWDiceSpec(count: 3, sides: 6, modifier: 2)
+        let rolls = (0..<300).map { _ in NWDice.roll(spec, using: &g) }
+        check(rolls.allSatisfy { $0.rolls.count == 3 && $0.rolls.allSatisfy { (1...6).contains($0) } && $0.total == $0.rolls.reduce(0, +) + 2 }
+              && Set(rolls.flatMap(\.rolls)).count == 6, "dice rolls stay within 1 to the number of sides, add the modifier, and use every face")
+        let flips = (0..<200).map { _ in NWDice.flip(using: &g) }
+        check(Set(flips.map(\.total)) == [0, 1] && flips.allSatisfy { $0.isCoin } && NWDice.display(flips.first { $0.total == 1 }!) == "Heads",
+              "the coin lands on both sides")
+        check(NWDice.detail(NWRoll(label: "3d6+2", rolls: [4, 1, 6], total: 13, isCoin: false), modifier: 2) == "3d6+2 = 4 + 1 + 6 + 2 = 13"
+              && NWDice.detail(NWRoll(label: "d20", rolls: [17], total: 17, isCoin: false)) == "d20 = 17"
+              && NWDice.detail(NWRoll(label: "2d6-1", rolls: [3, 3], total: 5, isCoin: false), modifier: -1) == "2d6-1 = 3 + 3 - 1 = 5"
+              && NWDiceSpec(count: 1, sides: 20, modifier: 0).text == "d20" && NWDiceSpec(count: 2, sides: 6, modifier: -1).text == "2d6-1",
+              "a roll is explained as a sum and dice are written back in notation")
+
+        let ambiguous = Set("lIO01")
+        let pws = (0..<200).map { _ in NWGen.password(length: 12, symbols: true, using: &g) }
+        check(pws.allSatisfy { $0.count == 12 && !$0.contains { ambiguous.contains($0) } && $0.contains { $0.isLowercase } && $0.contains { $0.isUppercase }
+                && $0.contains { $0.isNumber } && $0.contains { NWGen.symbols.contains($0) } } && Set(pws).count == pws.count,
+              "generated passwords have every kind of character, no look-alikes, and differ each time")
+        let plain = NWGen.password(length: 20, symbols: false, using: &g)
+        check(plain.allSatisfy { $0.isLetter || $0.isNumber } && NWGen.password(length: 1, symbols: true, using: &g).count == 4
+              && NWGen.password(length: 500, symbols: true, using: &g).count == 64 && NWGen.entropyBits(length: 20, symbols: true) > NWGen.entropyBits(length: 20, symbols: false),
+              "passwords without symbols have none, lengths are clamped to 4...64 and symbols add randomness")
+        let lorem = NWGen.lorem(words: 30, using: &g)
+        check(lorem.hasPrefix("Lorem ipsum dolor sit amet") && lorem.hasSuffix(".") && lorem.split(separator: " ").count == 30
+              && NWGen.lorem(words: 1, using: &g) == "Lorem." && NWGen.lorem(words: 9999, using: &g).split(separator: " ").count == 500,
+              "lorem ipsum opens classically, has the asked number of words and ends in a full stop")
+        check(UUID(uuidString: NWGen.value("uuid", passwordLength: 20, symbols: true, loremWords: 30)) != nil
+              && NWGen.value("unix", passwordLength: 20, symbols: true, loremWords: 30, now: Date(timeIntervalSince1970: 1_780_000_000)) == "1780000000"
+              && NWGen.value("password", passwordLength: 16, symbols: false, loremWords: 30).count == 16, "UUIDs, Unix time and passwords come out in the right shape")
+
+        check(NWText.transform("upper", "Hello wörld") == "HELLO WÖRLD" && NWText.transform("lower", "Hello") == "hello"
+              && NWText.transform("title", "the QUICK brown fox") == "The Quick Brown Fox" && NWText.transform("plain", "x") == "x",
+              "text tools change case")
+        check(NWText.transform("trim", "  a  \n\n\n\n b\t \n") == "a\n\nb" && NWText.transform("sort", "b10\nb2\na") == "a\nb2\nb10"
+              && NWText.transform("unique", "a\nb\na\nc\nb") == "a\nb\nc",
+              "text tools trim, sort (numbers in order) and remove duplicate lines")
+        check(NWText.transform("slug", "Héllo, Wörld! 2026 — ready?") == "hello-world-2026-ready" && NWText.transform("slug", "!!!") == "",
+              "a URL slug drops accents and punctuation")
+        let st = NWText.stats("one two\nthree")
+        check(st.chars == 13 && st.words == 3 && st.lines == 2 && NWText.stats("").lines == 0, "text statistics count characters, words and lines")
     }
 }

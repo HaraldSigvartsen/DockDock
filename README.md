@@ -59,10 +59,10 @@ popover with more detail when you click them.
 | | Widgets |
 | --- | --- |
 | 🕒 **Time & Calendar** | Clock · Analog Clock · Flip Clock · World Clock · Time Zones · Date · Month Calendar · Next Meeting · Weather · Sun Times · Timer · Countdown · Progress |
-| ✅ **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Quote of the Day · Crypto Ticker |
-| 🎚️ **Controls** | Volume · Dark Mode · Keep Awake · VPN · Sleep & Screen Saver · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions |
+| ✅ **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Dice & Coin · Generators · Quote of the Day · Crypto Ticker |
+| 🎚️ **Controls** | Volume · Dark Mode · Keep Awake · Hidden Files · Desktop Icons · VPN · Sleep & Screen Saver · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions |
 | 💻 **Mac** | Now Playing · Battery · Battery Health · CPU & RAM · CPU Cores · Memory · Thermal State · Top Processes · Storage · Volumes · Network · Wi-Fi · Local IP · Time Machine · About This Mac · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
-| 📁 **Files & Content** | Trash · Clipboard · File Shelf · Recent File · Emoji · Converter · QR Code |
+| 📁 **Files & Content** | Trash · Clipboard · File Shelf · Recent File · Text Tools · Emoji · Converter · QR Code |
 | 🤖 **Work & AI** | Outlook (unread mail, and the week's meetings in its popover) · AI Agents (your AI apps in one tile) · Ask AI |
 
 ## 🎨 Themes
