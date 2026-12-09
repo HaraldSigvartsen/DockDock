@@ -22,7 +22,6 @@ struct DockEditorView: View {
             }
             DEInspector(dockID: id)
             DEPalette(dockID: id)
-            DEControls(dockID: id)
         }
         .background(DEWindowReader { DEModel.shared.window = $0 }.frame(width: 0, height: 0))
         .onAppear { DEModel.shared.attach(id) }
@@ -714,18 +713,22 @@ private struct DEProfileBar: View {
                     store.addProfile(name: "Profile \(store.config.profiles.count + 1)", showIn: dockID)
                     DEModel.shared.select(nil)
                 }
+                .disabled(store.config.profiles.count >= 9)
                 Button("Duplicate Profile") {
                     store.duplicateProfile(forDock: dockID)
                     DEModel.shared.select(nil)
                 }
+                .disabled(store.config.profiles.count >= 9)
+                Divider()
+                Button("Delete Profile…", role: .destructive) { confirmDelete(profile) }
+                    .disabled(store.config.profiles.count <= 1)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .disabled(store.config.profiles.count >= 9)
-            .help("New or duplicate Profile")
+            .help("New, duplicate or delete Profile")
             Spacer(minLength: 8)
             Text(shared.isEmpty ? "\(profile.items.count) items" : "Also shown in " + shared.joined(separator: ", "))
                 .font(.caption)
@@ -735,6 +738,18 @@ private struct DEProfileBar: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.03)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+    }
+
+    private func confirmDelete(_ profile: Profile) {
+        let a = NSAlert()
+        a.messageText = "Delete the Profile “\(profile.name)”?"
+        a.informativeText = "Its \(profile.items.count) items are removed. Docks that show it switch to another Profile."
+        a.addButton(withTitle: "Delete")
+        a.addButton(withTitle: "Cancel")
+        if a.runModal() == .alertFirstButtonReturn {
+            withAnimation(.spring(duration: 0.3)) { store.deleteProfile(forDock: dockID) }
+            DEModel.shared.select(nil)
+        }
     }
 }
 
@@ -1060,102 +1075,6 @@ private struct DEPaletteChip: View {
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-}
-
-// MARK: - Quick dock controls
-
-private struct DEControls: View {
-    let dockID: UUID
-    @ObservedObject var store = Store.shared
-
-    var body: some View {
-        let d = store.dock(dockID)
-        var themes = Theme.presets + store.settings.customThemes
-        if !themes.contains(where: { $0.id == d.theme.id }) { themes.insert(d.theme, at: 0) }
-        return Card(title: "Dock") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Theme")
-                    Spacer()
-                    Text(d.theme.name).font(.caption).foregroundStyle(.secondary)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 10) {
-                    ForEach(themes) { t in
-                        DEThemeSwatch(theme: t, selected: t.id == d.theme.id)
-                            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { store.updateDock(dockID) { $0.theme = t } } }
-                            .help("Use \(t.name)")
-                    }
-                }
-            }
-            .padding(.vertical, 12)
-            Divider().opacity(0.6)
-            SliderRow(title: "Icon size", value: Binding(
-                get: { store.dock(dockID).iconSize },
-                set: { v in store.updateDock(dockID) { $0.iconSize = v; $0.magnifiedSize = max($0.magnifiedSize, v) } }),
-                range: 28...96, format: { "\(Int($0)) pt" })
-            Row(title: "Magnification") {
-                Toggle("", isOn: bind(\.magnification)).labelsHidden().toggleStyle(.switch)
-            }
-            if d.magnification {
-                SliderRow(title: "Magnified size", value: bind(\.magnifiedSize), range: max(32, d.iconSize)...160,
-                          format: { "\(Int($0)) pt" })
-            }
-            Row(title: "Position", last: true) {
-                Picker("", selection: bind(\.edge)) {
-                    ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: CGFloat(DockEdge.allCases.count) * 80)
-            }
-        }
-    }
-
-    private func bind<T>(_ kp: WritableKeyPath<DockConfig, T>) -> Binding<T> {
-        Binding(get: { store.dock(dockID)[keyPath: kp] },
-                set: { v in withAnimation(.easeOut(duration: 0.2)) { store.updateDock(dockID) { $0[keyPath: kp] = v } } })
-    }
-}
-
-private struct DEThemeSwatch: View {
-    let theme: Theme
-    let selected: Bool
-
-    var body: some View {
-        VStack(spacing: 5) {
-            ZStack {
-                Wallpaper()
-                HStack(spacing: 3) {
-                    ForEach(0..<3, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(i == 1 ? theme.accent.color : Color.primary.opacity(0.55))
-                            .frame(width: 8, height: 8)
-                    }
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 15)
-                .background(ThemedBackground(theme: theme, radius: 15 * min(0.5, max(0.2, theme.cornerRadius)), withinWindow: true))
-                .themeScheme(theme)
-            }
-            .frame(height: 40)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(selected ? theme.accent.color : Color.primary.opacity(0.1), lineWidth: selected ? 2 : 1))
-            .overlay(alignment: .topTrailing) {
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white, theme.accent.color)
-                        .padding(3)
-                }
-            }
-            Text(theme.name)
-                .font(.system(size: 10, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
-                .lineLimit(1)
-        }
-        .contentShape(Rectangle())
     }
 }
 

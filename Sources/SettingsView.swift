@@ -4,18 +4,29 @@ import SwiftUI
 
 // MARK: - Navigation
 
+/// Every setting lives on exactly one page: Docks for the set of docks, three pages for the selected dock
+/// (what is in it, where it sits and how it looks), and three for the whole app.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case docks, editor, theme, dock, content, widgets, behavior, shortcuts, about
+    case docks, content, layout, theme, general, shortcuts, about
     var id: String { rawValue }
+
+    /// Also accepts the names of pages that were merged into others (used by snapshot runs).
+    static func named(_ name: String) -> SettingsPage? {
+        switch name {
+        case "editor", "widgets": return .content
+        case "dock": return .layout
+        case "behavior": return .general
+        default: return SettingsPage(rawValue: name)
+        }
+    }
+
     var title: String {
         switch self {
         case .docks: return "Docks"
-        case .editor: return "Edit Dock"
-        case .theme: return "Theme"
-        case .dock: return "Dock"
         case .content: return "Content"
-        case .widgets: return "Widgets"
-        case .behavior: return "Behavior & Notifications"
+        case .layout: return "Layout"
+        case .theme: return "Theme"
+        case .general: return "General"
         case .shortcuts: return "Shortcuts"
         case .about: return "About DockDock"
         }
@@ -23,12 +34,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .docks: return "All your Docks on a map of your screens – drag them to another edge or display"
-        case .editor: return "Drag, drop and click to edit the Dock – changes show up right away"
+        case .content: return "The Profile the Dock shows and what is in it – drag, drop and click, changes show up right away"
+        case .layout: return "Position, size, hover effect and when the Dock appears"
         case .theme: return "Colors, glass, icons and style"
-        case .dock: return "Position, size and when the Dock appears"
-        case .content: return "The Profile the Dock shows and what is in it"
-        case .widgets: return "Click a widget to add it"
-        case .behavior: return "Badges, the macOS Dock and startup"
+        case .general: return "Startup, the macOS Dock, apps, notifications and previews"
         case .shortcuts: return "Keyboard, mouse and trackpad"
         case .about: return "Data, import and reset"
         }
@@ -36,12 +45,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .docks: return "rectangle.stack.fill"
-        case .editor: return "hand.point.up.left.fill"
-        case .theme: return "paintpalette.fill"
-        case .dock: return "dock.rectangle"
         case .content: return "square.grid.2x2.fill"
-        case .widgets: return "rectangle.3.group.fill"
-        case .behavior: return "bell.badge.fill"
+        case .layout: return "dock.rectangle"
+        case .theme: return "paintpalette.fill"
+        case .general: return "gearshape.fill"
         case .shortcuts: return "command"
         case .about: return "info.circle.fill"
         }
@@ -49,18 +56,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .docks: return .indigo
-        case .editor: return .cyan
-        case .theme: return .pink
-        case .dock: return .blue
         case .content: return .orange
-        case .widgets: return .purple
-        case .behavior: return .red
-        case .shortcuts: return .gray
+        case .layout: return .blue
+        case .theme: return .pink
+        case .general: return .gray
+        case .shortcuts: return .mint
         case .about: return .teal
         }
     }
     /// Pages that edit one dock and show the dock picker.
-    var perDock: Bool { [.editor, .theme, .dock, .content, .widgets].contains(self) }
+    var perDock: Bool { [.content, .layout, .theme].contains(self) }
 }
 
 final class SettingsNav: ObservableObject {
@@ -192,7 +197,8 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                if p == .docks {
+                // The pages for the selected dock sit between two dividers.
+                if p == .docks || p == .theme {
                     Divider().padding(.horizontal, 8).padding(.vertical, 4)
                 }
             }
@@ -216,12 +222,14 @@ struct SettingsView: View {
     @ViewBuilder private var page: some View {
         switch nav.page {
         case .docks: DocksPage()
-        case .editor: DockEditorView(dockID: nav.dock)
+        case .content:
+            VStack(alignment: .leading, spacing: 20) {
+                DockEditorView(dockID: nav.dock)
+                ContentOptionsCard()
+            }
+        case .layout: DockPage()
         case .theme: ThemePage()
-        case .dock: DockPage()
-        case .content: ContentPage()
-        case .widgets: WidgetGallery()
-        case .behavior: BehaviorPage()
+        case .general: GeneralPage()
         case .shortcuts: ShortcutsPage()
         case .about: AboutPage()
         }
@@ -513,7 +521,9 @@ struct DocksPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            DockMapView(onEdit: { id in nav.selectedDock = id; nav.page = .editor })
+            // The map adds Docks and moves them; the list below turns them on and off, renames, duplicates and
+            // deletes them. What a Dock shows and how it looks is on the Content, Layout and Theme pages.
+            DockMapView()
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -523,30 +533,9 @@ struct DocksPage: View {
                         JiggleMode.shared.begin()
                     } label: { Label("Edit on Screen", systemImage: "hand.tap") }
                     .help("Edit the real Docks: drag to reorder, click × to remove, click an item to rename or tint it (⌃⌥⌘E)")
-                    Button {
-                        let id = store.addDock()
-                        withAnimation(.easeOut(duration: 0.15)) { nav.selectedDock = id }
-                    } label: { Label("New Dock", systemImage: "plus") }
                 }
                 VStack(spacing: 10) {
                     ForEach(store.config.docks) { d in DockCard(dock: d) }
-                }
-            }
-
-            Card(title: "How it works") {
-                Row(title: "Each Dock has its own settings",
-                    subtitle: "Choose the Dock at the top of the Theme, Dock, Content and Widgets pages") {
-                    Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
-                }
-                Row(title: "Move items between Docks", subtitle: "Drag an icon from one Dock and drop it on another") {
-                    Image(systemName: "arrow.left.arrow.right").foregroundStyle(.secondary)
-                }
-                Row(title: "Edit on screen", subtitle: "Items wiggle on the real Docks: drag to reorder, × removes, click to rename or tint. Esc or Done finishes.") {
-                    Image(systemName: "hand.tap").foregroundStyle(.secondary)
-                }
-                Row(title: "Shortcuts", subtitle: "⌃⌥⌘D shows/hides all. ⌃⌥⌘E edits on screen. ⌃⌥⌘1–9 switches Profile in the Dock under the pointer.",
-                    last: true) {
-                    Image(systemName: "command").foregroundStyle(.secondary)
                 }
             }
         }
@@ -600,9 +589,9 @@ struct DockCard: View {
                     .disabled(dock.enabled && store.enabledDockCount <= 1)
                     .help(dock.enabled ? "Turn Off Dock" : "Turn On Dock")
                 HStack(spacing: 2) {
-                    iconButton("slider.horizontal.3", help: "Edit") {
-                        nav.selectedDock = dock.id
-                        nav.page = .dock
+                    iconButton("slider.horizontal.3", help: "Edit this Dock") {
+                        DMModel.shared.select(dock.id)
+                        nav.page = .content
                     }
                     iconButton("plus.square.on.square", help: "Duplicate (the copy is placed on the opposite edge)") {
                         nav.selectedDock = store.duplicateDock(dock.id)
@@ -619,7 +608,8 @@ struct DockCard: View {
     }
 
     private func select() {
-        withAnimation(.easeOut(duration: 0.15)) { nav.selectedDock = dock.id }
+        // Through the map's model, so the map highlights the same Dock.
+        withAnimation(.easeOut(duration: 0.15)) { DMModel.shared.select(dock.id) }
     }
 
     static func symbol(_ edge: DockEdge) -> String {
@@ -1182,121 +1172,55 @@ struct DockLivePreview: View {
 
 // MARK: - Content page
 
-struct ContentPage: View {
+/// The rest of the Content page, under the editor: what the Profile is called and how the Dock uses it.
+/// Choosing, adding, duplicating and deleting Profiles is in the bar at the top of the editor.
+struct ContentOptionsCard: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var nav = SettingsNav.shared
 
     var body: some View {
         let id = nav.dock
-        let profile = store.profile(forDock: id)
-        let pi = store.profileIndex(forDock: id)
-        let sharedWith = store.config.docks.filter { $0.id != id && store.profile(forDock: $0.id).id == profile.id }.map(\.name)
-        VStack(alignment: .leading, spacing: 20) {
-            Card(title: "Profile") {
-                Row(title: "Profile in this Dock",
-                    subtitle: sharedWith.isEmpty ? "⌃⌥⌘1–9 switches Profile" : "Also shown in " + sharedWith.joined(separator: ", ")) {
-                    Picker("", selection: Binding(get: { profile.id }, set: { store.setProfile($0, forDock: id) })) {
-                        ForEach(store.config.profiles) { Text($0.name).tag($0.id) }
-                    }.labelsHidden().frame(width: 180)
-                }
-                Row(title: "Profile name") {
-                    TextField("Name", text: Binding(
-                        get: { store.profile(forDock: id).name },
-                        set: { store.config.profiles[store.profileIndex(forDock: id)].name = String($0.prefix(24)) }))
-                        .textFieldStyle(.roundedBorder).frame(width: 180)
-                }
-                Row(title: "Manage Profiles", subtitle: "New and Duplicate show the new Profile in this Dock") {
-                    HStack {
-                        Button { store.addProfile(name: "Profile \(store.config.profiles.count + 1)", showIn: id) } label: { Label("New", systemImage: "plus") }
-                            .disabled(store.config.profiles.count >= 9)
-                        Button { store.duplicateProfile(forDock: id) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                            .disabled(store.config.profiles.count >= 9)
-                        Button(role: .destructive) { store.deleteProfile(forDock: id) } label: { Label("Delete", systemImage: "trash") }
-                            .disabled(store.config.profiles.count <= 1)
-                    }
-                }
-                Row(title: "Can switch Profile", subtitle: "Profile switcher, swipe and ⌃⌥⌘1–9. Turn off to lock the Dock to its Profile.") {
-                    Toggle("", isOn: store.dockBinding(id, \.allowProfileSwitch)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Show running apps (that are not kept in the Dock)", last: true) {
-                    Toggle("", isOn: store.dockBinding(id, \.showRunning)).labelsHidden().toggleStyle(.switch)
-                }
+        Card(title: "Profile & Running Apps") {
+            Row(title: "Profile name", subtitle: "The Profile this Dock shows") {
+                TextField("Name", text: Binding(
+                    get: { store.profile(forDock: id).name },
+                    set: { store.config.profiles[store.profileIndex(forDock: id)].name = String($0.prefix(24)) }))
+                    .textFieldStyle(.roundedBorder).frame(width: 180)
             }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SectionHeader(text: "In the Dock")
-                    Spacer()
-                    Text("Drag to reorder").font(.caption).foregroundStyle(.secondary)
-                }
-                List {
-                    ForEach(profile.items) { item in
-                        HStack(spacing: 10) {
-                            icon(item).frame(width: 24, height: 24)
-                            Text(item.displayName)
-                            if item.kind == .folder { Text("folder").font(.caption).foregroundStyle(.secondary) }
-                            if item.kind == .widget { Text("widget").font(.caption).foregroundStyle(.secondary) }
-                            Spacer()
-                            Button { withAnimation { store.remove(item.id) } } label: {
-                                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                    .onMove { from, to in store.config.profiles[pi].items.move(fromOffsets: from, toOffset: to) }
-                }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-                .frame(height: 300)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-                HStack {
-                    Button { AppDelegate.shared.pickAndAdd(dock: id) } label: { Label("Add App or Folder…", systemImage: "app.badge.plus") }
-                    Button { SettingsNav.shared.page = .widgets } label: { Label("Add Widget…", systemImage: "rectangle.3.group") }
-                    Button { store.add(.separator, toDock: id) } label: { Label("Separator", systemImage: "line.diagonal") }
-                }
+            Row(title: "Can switch Profile", subtitle: "Profile switcher, swipe and ⌃⌥⌘1–9. Turn off to lock the Dock to its Profile.") {
+                Toggle("", isOn: store.dockBinding(id, \.allowProfileSwitch)).labelsHidden().toggleStyle(.switch)
             }
-        }
-    }
-
-    @ViewBuilder private func icon(_ item: DockItem) -> some View {
-        switch item.kind {
-        case .app, .folder: Image(nsImage: IconCache.icon(forPath: item.path ?? "")).resizable()
-        case .widget:
-            Image(systemName: item.widget?.symbol ?? "square")
-                .foregroundStyle(.white)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.purple.gradient))
-        case .separator: Image(systemName: "line.diagonal").foregroundStyle(.secondary)
+            Row(title: "Show running apps that are not kept in the Dock", last: true) {
+                Toggle("", isOn: store.dockBinding(id, \.showRunning)).labelsHidden().toggleStyle(.switch)
+            }
         }
     }
 }
 
-// MARK: - Behavior page
+// MARK: - General page
 
-struct BehaviorPage: View {
+struct GeneralPage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var login = LoginModel.shared
     @ObservedObject var badges = BadgeMonitor.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Card(title: "Notifications") {
-                Row(title: "Show badges on app icons", subtitle: "Unread messages in Teams, Outlook, etc.") {
-                    Toggle("", isOn: store.binding(\.showBadges)).labelsHidden().toggleStyle(.switch)
+            Card(title: "System") {
+                Row(title: "Open DockDock at login", subtitle: login.error) {
+                    Toggle("", isOn: Binding(get: { login.enabled }, set: { on in
+                        do {
+                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                            login.error = nil
+                        } catch { login.error = error.localizedDescription }
+                        login.enabled = SMAppService.mainApp.status == .enabled
+                    })).labelsHidden().toggleStyle(.switch)
                 }
-                Row(title: "Briefly show the Dock and bounce the icon on new notifications",
-                    subtitle: "Applies to the Docks that contain the app") {
-                    Toggle("", isOn: store.binding(\.peekOnBadge)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Accessibility access",
-                    subtitle: badges.trusted ? "Granted. Badges are working" : "Needed to read badges", last: true) {
-                    if badges.trusted {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
-                    } else {
-                        Button("Grant Access…") { badges.requestAccess() }
-                    }
+                Row(title: "Show icon in the menu bar", subtitle: "Widgets, themes, profiles and settings. Without the icon: right-click the Dock", last: true) {
+                    Toggle("", isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
+                        store.config.settings.showMenuBarIcon = $0
+                        AppDelegate.shared.updateStatusItem()
+                    })).labelsHidden().toggleStyle(.switch)
                 }
             }
             Card(title: "macOS Dock") {
@@ -1324,6 +1248,24 @@ struct BehaviorPage: View {
                     Toggle("", isOn: store.binding(\.dragOutToRemove)).labelsHidden().toggleStyle(.switch)
                 }
             }
+            Card(title: "Profiles") {
+                Row(title: "Show the Profile switcher when the pointer is over a Dock",
+                    subtitle: "Only on Docks that can switch Profile (Content page)") {
+                    Toggle("", isOn: store.binding(\.showProfileSwitcher)).labelsHidden().toggleStyle(.switch)
+                }
+                Row(title: "Swipe sideways on a Dock to switch Profile", last: true) {
+                    Toggle("", isOn: store.binding(\.scrollToSwitchProfile)).labelsHidden().toggleStyle(.switch)
+                }
+            }
+            Card(title: "Notifications") {
+                Row(title: "Show badges on app icons", subtitle: "Unread messages in Teams, Outlook, etc.") {
+                    Toggle("", isOn: store.binding(\.showBadges)).labelsHidden().toggleStyle(.switch)
+                }
+                Row(title: "Briefly show the Dock and bounce the icon on new notifications",
+                    subtitle: "Applies to the Docks that contain the app", last: true) {
+                    Toggle("", isOn: store.binding(\.peekOnBadge)).labelsHidden().toggleStyle(.switch)
+                }
+            }
             Card(title: "Window Previews") {
                 Row(title: "Window previews", subtitle: "Hover over an open app to see its windows (needs Screen Recording for thumbnails)") {
                     Toggle("", isOn: store.binding(\.windowPreviews)).labelsHidden().toggleStyle(.switch)
@@ -1348,7 +1290,7 @@ struct BehaviorPage: View {
                 }
             }
             HStack {
-                Text("The menu only shows what you have turned on. “Open” is always shown for apps that are not running.")
+                Text("The menu only shows what you have turned on. With Accessibility access it also lists the app’s open windows at the top. “Open” is always shown for apps that are not running.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Defaults") { store.config.settings.appMenu = AppMenuItem.defaults }
@@ -1356,21 +1298,14 @@ struct BehaviorPage: View {
             }
             .padding(.horizontal, 4)
             .padding(.top, -12)
-            Card(title: "System") {
-                Row(title: "Open DockDock at login", subtitle: login.error) {
-                    Toggle("", isOn: Binding(get: { login.enabled }, set: { on in
-                        do {
-                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                            login.error = nil
-                        } catch { login.error = error.localizedDescription }
-                        login.enabled = SMAppService.mainApp.status == .enabled
-                    })).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Show icon in the menu bar", subtitle: "Widgets, themes, profiles and settings. Without the icon: right-click the Dock", last: true) {
-                    Toggle("", isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
-                        store.config.settings.showMenuBarIcon = $0
-                        AppDelegate.shared.updateStatusItem()
-                    })).labelsHidden().toggleStyle(.switch)
+            Card(title: "Permissions") {
+                Row(title: "Accessibility access",
+                    subtitle: badges.trusted ? "Granted" : "Needed for badges, window previews and keeping windows clear of the Dock", last: true) {
+                    if badges.trusted {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
+                    } else {
+                        Button("Grant Access…") { badges.requestAccess() }
+                    }
                 }
             }
         }
@@ -1392,18 +1327,17 @@ struct ShortcutsPage: View {
                     })).labelsHidden().toggleStyle(.switch)
                 }
                 Row(title: "Show / hide all Docks") { KeyCaps(keys: ["⌃", "⌥", "⌘", "D"]) }
+                Row(title: "Edit the Docks on screen",
+                    subtitle: "Items wiggle: drag to reorder, × removes, click to rename or tint. Esc finishes.") {
+                    KeyCaps(keys: ["⌃", "⌥", "⌘", "E"])
+                }
                 Row(title: "Switch to Profile 1–9",
                     subtitle: "In the Dock under the pointer, otherwise the first Dock that can switch Profile", last: true) {
                     KeyCaps(keys: ["⌃", "⌥", "⌘", "1…9"])
                 }
             }
             Card(title: "Mouse & Trackpad") {
-                Row(title: "Show Profile switcher when the mouse is over the Dock") {
-                    Toggle("", isOn: store.binding(\.showProfileSwitcher)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Swipe sideways to switch Profile") {
-                    Toggle("", isOn: store.binding(\.scrollToSwitchProfile)).labelsHidden().toggleStyle(.switch)
-                }
+                Row(title: "Switch Profile") { Text("Swipe sideways on the Dock").foregroundStyle(.secondary) }
                 Row(title: "Reorder") { Text("Drag the icon").foregroundStyle(.secondary) }
                 Row(title: "Move to another Dock") { Text("Drag the icon over to the other Dock").foregroundStyle(.secondary) }
                 Row(title: "Add") { Text("Drop an app or folder on the Dock").foregroundStyle(.secondary) }
@@ -1435,6 +1369,19 @@ struct KeyCaps: View {
 struct AboutPage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var nav = SettingsNav.shared
+    @ObservedObject var updater = Updater.shared
+
+    private var updateStatus: String {
+        switch updater.status {
+        case .checking: return "Checking…"
+        case .installing: return "Downloading and installing…"
+        case .available(let r): return "DockDock \(r.version) is available"
+        case .failed(let e): return "Last check failed: \(e)"
+        case .upToDate, .idle:
+            guard let d = updater.lastCheck else { return "Not checked yet" }
+            return "Up to date · checked " + d.formatted(.relative(presentation: .named))
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -1443,6 +1390,21 @@ struct AboutPage: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("DockDock").font(.system(size: 22, weight: .bold, design: .rounded))
                     Text("A Dock for macOS with widgets, profiles, themes and multiple Docks.").foregroundStyle(.secondary)
+                    Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Card(title: "Updates") {
+                Row(title: "Check for updates automatically",
+                    subtitle: "Once a day from GitHub. An update is only installed if it’s signed like this copy.") {
+                    Toggle("", isOn: $updater.automatic).labelsHidden().toggleStyle(.switch)
+                }
+                Row(title: updateStatus, last: true) {
+                    if case .available(let r) = updater.status {
+                        Button("Install and Relaunch") { Task { await updater.install(r) } }
+                    } else {
+                        Button("Check Now") { Task { await updater.check(userInitiated: true) } }
+                            .disabled(updater.status == .checking || updater.status == .installing)
+                    }
                 }
             }
             Card(title: "Data") {

@@ -10,6 +10,16 @@ enum AppActions {
     /// Finder can't be quit the normal way, so its menu offers "Lukk alle vinduer" instead.
     static func canQuit(_ app: NSRunningApplication) -> Bool { !isFinder(app) }
 
+    /// Hides every other app, like "Hide Others" in an app's own menu.
+    static func hideOthers(_ keep: NSRunningApplication) {
+        if keep.isHidden { keep.unhide() }
+        keep.activate(options: [])
+        for a in NSWorkspace.shared.runningApplications
+        where a.activationPolicy == .regular && a.processIdentifier != keep.processIdentifier && a.processIdentifier != getpid() {
+            a.hide()
+        }
+    }
+
     /// Closes every window of an app without quitting it.
     /// Uses Accessibility (already granted for badges) and falls back to AppleScript for Finder.
     static func closeAllWindows(_ app: NSRunningApplication) {

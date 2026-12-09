@@ -18,6 +18,13 @@ enum SelfTest {
             print(ok ? "ok    \(msg)" : "FAIL  \(msg)")
             if !ok { failures += 1 }
         }
+        /// A locked screen stops the docks' frame loop, so checks about what a dock shows can't pass. They're
+        /// reported as skipped instead of failed: run the self-test again with the screen unlocked.
+        let screenLocked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        if screenLocked { print("note  screen is locked: checks that need the docks to draw are skipped") }
+        func checkLive(_ ok: Bool, _ msg: String) {
+            if screenLocked && !ok { print("skip  \(msg) (screen locked)") } else { check(ok, msg) }
+        }
         func enabledIDs() -> Set<UUID> { Set(store.config.docks.filter(\.enabled).map(\.id)) }
         /// Sweeps the pointer 1 pt at a time along the whole bar (main axis) and measures how the bar moves.
         /// worst = largest step of the bar's start between neighbouring pointer positions; offCentre = how far the
@@ -130,7 +137,7 @@ enum SelfTest {
             let vf = screen.visibleFrame
             check(c.state.entries.first.map { if case .grip = $0.kind { return true } else { return false } } ?? false,
                   "floating dock shows a move grip first")
-            check(store.dock(first).effectiveVisibility == .always && c.state.visible, "floating + auto-hide behaves as always visible")
+            checkLive(store.dock(first).effectiveVisibility == .always && c.state.visible, "floating + auto-hide behaves as always visible")
             let key = Displays.uuid(screen) ?? "default"
             store.updateDock(first) { $0.floatPositions[key] = FloatPos(x: 0.3, y: 0.5) }
             DispatchQueue.main.async {
@@ -183,7 +190,7 @@ enum SelfTest {
                 }
                 let g = c.state.geo, sf = screen.frame, vf = screen.visibleFrame, f = c.panel.frame, bar = c.barRect()
                 let name = edge.title.lowercased()
-                check(g.vertical && c.state.visible, "\(name) dock lays its items out vertically and is showing")
+                checkLive(g.vertical && c.state.visible, "\(name) dock lays its items out vertically and is showing")
                 check(sf.insetBy(dx: -1, dy: -1).contains(f) && f.minY >= vf.minY - 1 && f.maxY <= vf.maxY + 1,
                       "\(name) dock panel is within the screen, below the menu bar (\(Int(f.width))×\(Int(f.height)))")
                 let atEdge = edge == .left ? abs(bar.minX - (sf.minX + g.distance)) : abs(bar.maxX - (sf.maxX - g.distance))
@@ -316,16 +323,18 @@ enum SelfTest {
                   && (try? JSONDecoder().decode(DockConfig.self, from: empty))?.keepWindowsClear == true,
                   "Accessibility frames convert both ways, and docks keep windows clear by default")
             // Full screen (pure geometry; the live watch never runs in tests). Window-list coordinates: top-left origin.
-            let notchScreen = FullScreenWatch.Screen(id: 1, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117), notch: 32)
-            let flatScreen = FullScreenWatch.Screen(id: 2, bounds: CGRect(x: 1728, y: 0, width: 1920, height: 1080), notch: 0)
+            let notchScreen = FullScreenWatch.Screen(id: 1, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117), top: 32)
+            let flatScreen = FullScreenWatch.Screen(id: 2, bounds: CGRect(x: 1728, y: 0, width: 1920, height: 1080), top: 0)
             check(FullScreenWatch.match(CGRect(x: 0, y: 0, width: 1728, height: 1117), notchScreen) == .covers
                   && FullScreenWatch.match(CGRect(x: 1728, y: 0, width: 1920, height: 1080), flatScreen) == .covers
-                  && FullScreenWatch.match(CGRect(x: 0, y: 32, width: 1728, height: 1085), notchScreen) == .belowNotch
+                  && FullScreenWatch.match(CGRect(x: 0, y: 32, width: 1728, height: 1085), notchScreen) == .belowTop
                   && FullScreenWatch.match(CGRect(x: 1728, y: 25, width: 1920, height: 1055), flatScreen) == .none
                   && FullScreenWatch.match(CGRect(x: 0, y: 33, width: 1694, height: 1084), notchScreen) == .none
                   && FullScreenWatch.match(CGRect(x: 0, y: 0, width: 1728, height: 1117), flatScreen) == .none
-                  && !FullScreenWatch.shared.covers(NSScreen.main),
-                  "full screen: whole-display windows count, windows below the notch are asked about, others are ignored")
+                  && !FullScreenWatch.shared.covers(NSScreen.main)
+                  && FullScreenWatch.match(CGRect(x: 1728, y: 30, width: 1920, height: 1050),
+                                           FullScreenWatch.Screen(id: 3, bounds: CGRect(x: 1728, y: 0, width: 1920, height: 1080), top: 30)) == .belowTop,
+                  "full screen: whole-display windows count, windows below the notch or a visible menu bar are asked about, others are ignored")
             typealias FW = FullScreenWatch.Window
             let fsDesktop = FW(pid: 10, owner: "Finder", layer: FullScreenWatch.desktopIconLayer, frame: notchScreen.bounds)
             let fsBackdrop = FW(pid: 30, owner: "WindowManager", layer: FullScreenWatch.backdropLayer, frame: notchScreen.bounds)
@@ -339,6 +348,46 @@ enum SelfTest {
                   && fsDecide([fsBackdrop, fsBig], &fsNever) == [1] && fsDecide([fsBig], &fsNever).isEmpty
                   && fsDecide([fsBig], &fsNever2, ax: true) == [1],
                   "full screen below the notch: a gone desktop or a full-screen backdrop counts without Accessibility, a maximized window doesn't")
+            // Right-click menus open beside the item, away from the screen edge, centred on it and kept on screen.
+            let icon = NSRect(x: 500, y: 0, width: 60, height: 80), menuSize = NSSize(width: 200, height: 120)
+            let screenB = NSRect(x: 0, y: 0, width: 1728, height: 1085)
+            let gap = DockMenuPlacement.gap
+            let mBottom = DockMenuPlacement.origin(anchor: icon, size: menuSize, edge: .bottom, bounds: screenB)
+            let mLeft = DockMenuPlacement.origin(anchor: NSRect(x: 0, y: 400, width: 70, height: 60), size: menuSize, edge: .left, bounds: screenB)
+            let mRight = DockMenuPlacement.origin(anchor: NSRect(x: 1658, y: 400, width: 70, height: 60), size: menuSize, edge: .right, bounds: screenB)
+            let mTop = DockMenuPlacement.origin(anchor: NSRect(x: 500, y: 1005, width: 60, height: 80), size: menuSize, edge: .top, bounds: screenB)
+            let mCorner = DockMenuPlacement.origin(anchor: NSRect(x: 0, y: 0, width: 40, height: 80), size: menuSize, edge: .bottom, bounds: screenB)
+            check(mBottom == NSPoint(x: 430, y: 80 + gap + 120) && mLeft == NSPoint(x: 70 + gap, y: 490)
+                  && mRight == NSPoint(x: 1658 - gap - 200, y: 490) && mTop == NSPoint(x: 430, y: 1005 - gap)
+                  && mCorner.x == 4,
+                  "right-click menus open beside the item, away from the screen edge, and stay on screen")
+            let altMenu = NSMenu()
+            altMenu.addItem(withTitle: "Quit", action: nil, keyEquivalent: "")
+            let alt = NSMenuItem(title: "Force Quit with a much longer title", action: nil, keyEquivalent: "")
+            alt.isAlternate = true
+            alt.keyEquivalentModifierMask = .option
+            altMenu.addItem(alt)
+            let withAlt = altMenu.size, visible = DockMenuPlacement.visibleSize(altMenu)
+            check(visible.height < withAlt.height && altMenu.items.count == 2 && altMenu.items[1] === alt
+                  && DockMenuWindows.title(String(repeating: "x", count: 80), minimized: true).count == 2 + 58,
+                  "menu placement measures without ⌥ alternates and puts them back; long window titles are shortened")
+            // Updates: version order, and only the release's own zip on github.com is accepted.
+            check(Updater.isNewer("2.10", than: "2.9") && Updater.isNewer("2.1.1", than: "2.1") && !Updater.isNewer("2.1", than: "2.1.0")
+                  && !Updater.isNewer("2.0", than: "2.1") && Updater.isNewer("3", than: "2.99"),
+                  "update versions compare by number (2.10 is newer than 2.9)")
+            func releaseJSON(_ host: String, _ name: String) -> Data {
+                let asset: [String: Any] = ["name": name, "browser_download_url": "https://\(host)/a/DockDock-2.2.zip",
+                                            "digest": "sha256:ABCDEF"]
+                let release: [String: Any] = ["tag_name": "v2.2", "html_url": "https://github.com/x/y/releases/tag/v2.2",
+                                              "body": "## New\n- **Menus** above icons", "assets": [asset]]
+                return (try? JSONSerialization.data(withJSONObject: release)) ?? Data()
+            }
+            let rel = Updater.parseRelease(releaseJSON("github.com", "DockDock-2.2.zip"))
+            check(rel?.version == "2.2" && rel?.sha256 == "abcdef" && rel?.zip.host == "github.com"
+                  && Updater.parseRelease(releaseJSON("evil.example", "DockDock-2.2.zip")) == nil
+                  && Updater.parseRelease(releaseJSON("github.com", "Other-2.2.zip")) == nil
+                  && Updater.plainNotes(rel?.notes ?? "") == "New\n• Menus above icons",
+                  "update release: the DockDock zip on github.com with its digest; other hosts and files are refused")
             let left = try? JSONDecoder().decode(DockConfig.self, from: #"{"edge":"left","hoverEffect":"lift"}"#.data(using: .utf8)!)
             check(left?.edge == .left && left?.hoverEffect == .lift && DockEdge(rawValue: "right") == .right,
                   "edges decode from \"left\" / \"right\"")
@@ -365,12 +414,12 @@ enum SelfTest {
         }
         steps.append {
             guard let c = app.controllers[first] else { return }
-            check(!c.state.visible, "a manual dock is hidden before editing")
+            checkLive(!c.state.visible, "a manual dock is hidden before editing")
             JiggleMode.shared.beginWithoutMonitors()
         }
         steps.append {
             guard let c = app.controllers[first] else { return }
-            check(c.state.visible && c.state.mag.amount == 0 && !c.state.mag.inBand,
+            checkLive(c.state.visible && c.state.mag.amount == 0 && !c.state.mag.inBand,
                   "editing on screen brings out a hidden dock, with magnification paused")
             let before = store.profile(forDock: first).items.count
             let calc = "/System/Applications/Calculator.app"
@@ -392,7 +441,7 @@ enum SelfTest {
         }
         steps.append {
             guard let c = app.controllers[first] else { return }
-            check(!JiggleMode.shared.active && !c.state.visible, "after editing, a manual dock hides again")
+            checkLive(!JiggleMode.shared.active && !c.state.visible, "after editing, a manual dock hides again")
             store.updateDock(first) { $0 = original }
         }
         // Icon styling: shape, shadow style, reflection, and per-icon saturation / brightness.

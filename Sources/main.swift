@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Snapshot and self-test runs: no single-instance check and no macOS Dock changes.
     static var isToolRun: Bool {
-        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") } || SelfTest.isRequested
+        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" } || SelfTest.isRequested
     }
 
     /// Controllers in the order the docks are listed in settings.
@@ -29,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let i = CommandLine.arguments.firstIndex(of: "--updater-dry-run"), i + 1 < CommandLine.arguments.count {
+            Updater.dryRun(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            return
+        }
         // Only one instance.
         let me = ProcessInfo.processInfo.processIdentifier
         if !AppDelegate.isToolRun, let id = Bundle.main.bundleIdentifier,
@@ -54,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !AppDelegate.isToolRun { WindowClearance.shared.start() }
         updateStatusItem()
         registerHotkeys()
+        Updater.shared.start()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot-settings"), i + 2 < args.count {
             let dockIdx = i + 3 < args.count ? Int(args[i + 3]) : nil
@@ -183,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @MainActor private func snapshotSettings(to path: String, page: String, dockIndex: Int?) {
-        SettingsNav.shared.page = SettingsPage(rawValue: page) ?? .docks
+        SettingsNav.shared.page = SettingsPage.named(page) ?? .docks
         let args = CommandLine.arguments
         if let j = args.firstIndex(of: "--category"), j + 1 < args.count { DEModel.shared.category = args[j + 1] }
         let docks = Store.shared.config.docks
@@ -297,6 +302,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         replace.state = store.settings.replaceSystemDock ? .on : .off
         menu.addItem(replace)
 
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
+        update.target = self
+        menu.addItem(update)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -368,7 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The widget gallery in a popover under the menu bar icon (what the + button used to show).
     func showGallery(dock: UUID) {
-        guard let button = statusItem?.button else { openSettings(dock: dock, page: .widgets); return }
+        guard let button = statusItem?.button else { openSettings(dock: dock, page: .content); return }
         galleryPopover?.close()
         let pop = NSPopover()
         pop.behavior = .transient
@@ -393,6 +401,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if on && store.enabledDockCount <= 1 { return }
         store.updateDock(id) { $0.enabled = !on }
     }
+    @objc func checkForUpdatesAction() { Task { await Updater.shared.check(userInitiated: true) } }
+
     @objc private func openSettingsAction() { openSettings() }
     @objc private func toggleReplace() {
         let on = !Store.shared.settings.replaceSystemDock

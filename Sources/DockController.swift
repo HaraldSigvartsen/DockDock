@@ -98,6 +98,8 @@ final class DockState: ObservableObject {
     var folderContents: [String: [URL]] = [:]
     var draggingID: UUID?
     var popoverCount = 0
+    /// A right-click menu is open: the dock holds still (no magnification changes, no labels) until it closes.
+    @Published var menuOpen = false
 
     init(dockID: UUID) { self.dockID = dockID }
 
@@ -205,6 +207,15 @@ final class DockPanel: NSPanel {
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Right-click or Control-click; returns true when it opened a menu.
+    var onMenuClick: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        let menuClick = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        if menuClick, onMenuClick?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
@@ -243,6 +254,7 @@ final class DockController: NSObject {
         let host = FirstMouseHostingView(rootView: DockRootView(state: state))
         host.sizingOptions = []
         panel.contentView = host
+        panel.onMenuClick = { [weak self] e in self?.showContextMenu(e) ?? false }
 
         Store.shared.$config
             .sink { [weak self] _ in DispatchQueue.main.async { self?.relayout() } }
@@ -553,12 +565,24 @@ final class DockController: NSObject {
         return edgeRect(from: 0, depth: depth, lo: r.lo, hi: r.hi)
     }
 
-    /// The thin zone at the screen edge that reveals an auto-hidden dock.
-    private func triggerRect() -> NSRect {
+    /// In full screen the pointer has to rest against the very edge for a moment, like with the macOS Dock, so
+    /// reaching for a video's controls doesn't bring the dock over them. Never while a mouse button is held.
+    private var edgeSince: Date?
+    static let fullScreenEdgeDelay: TimeInterval = 0.5
+
+    private func pushedAgainstEdge(_ mouse: NSPoint, buttons: Int) -> Bool {
+        guard buttons == 0, triggerRect(thickness: 2).contains(mouse) else { edgeSince = nil; return false }
+        let since = edgeSince ?? Date()
+        edgeSince = since
+        return Date().timeIntervalSince(since) >= Self.fullScreenEdgeDelay
+    }
+
+    /// The thin zone at the screen edge that reveals an auto-hidden dock (`thickness` defaults to the dock's setting).
+    private func triggerRect(thickness: CGFloat? = nil) -> NSRect {
         let d = dock
         guard let screen = currentScreen, d.edge != .floating else { return .zero }
         let bar = barRect(), sf = screen.frame
-        let t = CGFloat(max(1, d.triggerSize))
+        let t = thickness ?? CGFloat(max(1, d.triggerSize))
         switch d.edge {
         case .bottom, .floating: return NSRect(x: bar.minX - 20, y: sf.minY - 1, width: bar.width + 40, height: t + 1)
         case .top: return NSRect(x: bar.minX - 20, y: screen.visibleFrame.maxY - t, width: bar.width + 40, height: t + 1)
@@ -579,6 +603,8 @@ final class DockController: NSObject {
         let dt = min(0.05, max(0.001, now - lastFrame))
         lastFrame = now
         guard !offScreen else { return }
+        // A right-click menu is open: keep the dock as it is, visible and magnified, until the menu closes.
+        if state.menuOpen { return }
 
         let d = dock
         let s = settings
@@ -609,14 +635,14 @@ final class DockController: NSObject {
         let busy = state.popoverCount > 0 || state.openPopover != nil || state.draggingID != nil || state.moving
             || WindowPreview.isVisible || jiggling
 
+        // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
+        // pointer is pushed against the edge; a floating dock stays hidden.
+        let fullScreen = FullScreenWatch.shared.covers(currentScreen)
         func autoHideWant(forced: Bool) -> Bool {
             if forced || Date() < peekUntil { return true }
             if state.visible { return active || busy }
-            return triggerRect().contains(mouse)
+            return fullScreen ? pushedAgainstEdge(mouse, buttons: buttons) : triggerRect().contains(mouse)
         }
-        // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
-        // pointer reaches the edge; a floating dock stays hidden.
-        let fullScreen = FullScreenWatch.shared.covers(currentScreen)
         var want: Bool
         switch d.effectiveVisibility {
         case .always: want = fullScreen ? !hotkeyOverride && autoHideWant(forced: false) : !hotkeyOverride
@@ -690,6 +716,60 @@ final class DockController: NSObject {
     func toggleVisibility() {
         hotkeyOverride.toggle()
         pendingSince = Date.distantPast
+    }
+
+    // MARK: Right-click menus
+
+    /// Opens SwiftUI's menu for the item under the pointer next to that item, on the side away from the screen
+    /// edge (see `DockMenuPlacement`). Returns false when there's no menu there, so the click goes on as usual.
+    func showContextMenu(_ event: NSEvent) -> Bool {
+        guard !offScreen, !state.menuOpen, let host = panel.contentView,
+              let menu = host.menu(for: event), !menu.items.isEmpty else { return false }
+        let L = computeLayout(entries: state.entries, g: state.geo, mag: state.mag)
+        let index = L.hoveredIndex.flatMap { $0 < state.entries.count ? $0 : nil }
+        if let i = index, let app = runningApp(state.entries[i]) { DockMenuWindows.insert(into: menu, app: app) }
+
+        let mouse = NSEvent.mouseLocation
+        let anchor: NSRect
+        if let i = index {
+            anchor = itemRect(i, L)
+        } else {
+            // The bar between items: at the pointer along the bar, just past the bar's outer edge.
+            let bar = barRect()
+            anchor = state.geo.vertical ? NSRect(x: bar.minX, y: mouse.y, width: bar.width, height: 0)
+                                        : NSRect(x: mouse.x, y: bar.minY, width: 0, height: bar.height)
+        }
+        var bounds: NSRect?
+        if let s = currentScreen {
+            bounds = NSRect(x: s.frame.minX, y: s.frame.minY, width: s.frame.width, height: s.visibleFrame.maxY - s.frame.minY)
+        }
+        let origin = DockMenuPlacement.origin(anchor: anchor, size: DockMenuPlacement.visibleSize(menu),
+                                              edge: dock.edge, bounds: bounds)
+        state.menuOpen = true
+        menu.popUp(positioning: nil, at: origin, in: nil)
+        state.menuOpen = false
+        return true
+    }
+
+    /// Item `i` on screen, from the panel's screen edge to its far side, magnification and lift included.
+    private func itemRect(_ i: Int, _ L: BarLayout) -> NSRect {
+        let g = state.geo, f = panel.frame
+        func scale(_ j: Int) -> CGFloat { j < L.scales.count ? L.scales[j] : 1 }
+        var start = L.left + g.pad
+        for j in 0..<i { start += state.entries[j].baseWidth * scale(j) + g.spacing }
+        let length = state.entries[i].baseWidth * scale(i)
+        let depth = g.distance + max(g.barThickness, g.pad + g.size * scale(i) + L.lift(i))
+        let lo: CGFloat, hi: CGFloat
+        if g.vertical { hi = f.maxY - start; lo = hi - length } else { lo = f.minX + start; hi = lo + length }
+        return edgeRect(from: 0, depth: depth, lo: lo, hi: hi)
+    }
+
+    private func runningApp(_ e: DockEntry) -> NSRunningApplication? {
+        switch e.kind {
+        case .running(let a): return a
+        case .pinned(let item) where item.kind == .app: return RunningApps.shared.app(forPath: item.path ?? "")
+        default: return nil
+        }
     }
 
     private func hoveredEntry() -> DockEntry? {

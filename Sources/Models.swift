@@ -501,7 +501,7 @@ enum AppMenuItem: String, Codable, CaseIterable, Identifiable {
         case .quit: return "Quit"
         case .forceQuit: return "Force Quit"
         case .reveal: return "Show in Finder"
-        case .keepRemove: return "Keep in / Remove from Dock"
+        case .keepRemove: return "Keep in Dock"
         case .dockMenu: return "DockDock Menu (Profile, Theme, Widgets …)"
         }
     }
@@ -509,7 +509,10 @@ enum AppMenuItem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .open: return "A regular click does the same"
         case .closeWindows: return "Closes the windows without quitting the app – handy for Finder"
+        case .hide: return "Hold ⌥ for Hide Others"
         case .quit: return "Not shown for Finder, which can't be quit"
+        case .forceQuit: return "Appears in place of Quit while you hold ⌥"
+        case .reveal, .keepRemove: return "Under Options, like in the macOS Dock"
         case .dockMenu: return "Also available from the menu bar icon and by right-clicking the Dock"
         default: return nil
         }

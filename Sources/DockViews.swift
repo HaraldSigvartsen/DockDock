@@ -272,7 +272,7 @@ struct DockBar: View {
         stack {
             ForEach(Array(state.entries.enumerated()), id: \.element.id) { i, e in
                 EntryView(entry: e, scale: i < layout.scales.count ? layout.scales[i] : 1,
-                          hovered: layout.hoveredIndex == i, state: state, settings: settings, lift: layout.lift(i))
+                          hovered: layout.hoveredIndex == i && !state.menuOpen, state: state, settings: settings, lift: layout.lift(i))
                     // Vertical docks: items narrower than the bar sit centred across it at rest.
                     .padding(Edge.Set(side), g.vertical ? max(0, (g.crossSize - (e.cross > 0 ? e.cross : g.size)) / 2) : 0)
                     .zIndex(layout.hoveredIndex == i ? 1 : 0)
@@ -501,33 +501,65 @@ struct AppTile: View {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: cfg)
     }
 
-    /// Short menu: only the items picked in Settings → Behaviour (default: close windows, hide, quit, keep/remove).
+    /// Laid out like the macOS Dock's menu: the app's windows (added when the menu opens, see `DockMenuWindows`),
+    /// Options ▸, then Show, Close All Windows, Hide and Quit, with ⌥ turning Hide into Hide Others and Quit into
+    /// Force Quit. Settings → General → App context menu picks which items appear.
     @ViewBuilder private var menu: some View {
         let m = settings.global
         if m.appMenuHas(.title) { Text(name); Divider() }
+        if m.appMenuHas(.keepRemove) || m.appMenuHas(.reveal) {
+            Menu("Options") {
+                if m.appMenuHas(.keepRemove) {
+                    Toggle("Keep in Dock", isOn: Binding(get: { item != nil }, set: { keep in
+                        withAnimation(.spring(duration: 0.3)) {
+                            if keep { Store.shared.add(.app(path), toDock: state.dockID) } else if let item { Store.shared.remove(item.id) }
+                        }
+                    }))
+                }
+                if m.appMenuHas(.reveal) {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                }
+            }
+            Divider()
+        }
         if let app {
             if m.appMenuHas(.open) { Button("Show") { open() } }
             if m.appMenuHas(.closeWindows) { Button("Close All Windows") { AppActions.closeAllWindows(app) } }
-            if m.appMenuHas(.hide) { Button(app.isHidden ? "Unhide" : "Hide") { _ = app.isHidden ? app.unhide() : app.hide() } }
-            if AppActions.canQuit(app) {
-                if m.appMenuHas(.quit) { Button("Quit") { app.terminate() } }
-                if m.appMenuHas(.forceQuit) { Button("Force Quit") { app.forceTerminate() } }
-            }
+            if m.appMenuHas(.hide) { hideItem(app) }
+            if AppActions.canQuit(app) { quitItems(app, m) }
         } else {
             Button("Open") { open() }
         }
-        if m.appMenuHas(.reveal) {
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-        }
-        if m.appMenuHas(.keepRemove) {
-            Divider()
-            if let item {
-                Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
-            } else {
-                Button("Keep in Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.add(.app(path), toDock: state.dockID) } }
-            }
-        }
         DockSubmenu(dockID: state.dockID, show: m.appMenuHas(.dockMenu))
+    }
+
+    @ViewBuilder private func hideItem(_ app: NSRunningApplication) -> some View {
+        let hide = Button(app.isHidden ? "Unhide" : "Hide") { _ = app.isHidden ? app.unhide() : app.hide() }
+        if #available(macOS 15, *) {
+            hide.modifierKeyAlternate(.option) { Button("Hide Others") { AppActions.hideOthers(app) } }
+        } else {
+            hide
+        }
+    }
+
+    /// Quit, with Force Quit behind ⌥ when both are turned on (shown as its own item before macOS 15).
+    @ViewBuilder private func quitItems(_ app: NSRunningApplication, _ m: DockSettings) -> some View {
+        let force = Button("Force Quit") { app.forceTerminate() }
+        if m.appMenuHas(.quit) {
+            let quit = Button("Quit") { app.terminate() }
+            if m.appMenuHas(.forceQuit) {
+                if #available(macOS 15, *) {
+                    quit.modifierKeyAlternate(.option) { force }
+                } else {
+                    quit
+                    force
+                }
+            } else {
+                quit
+            }
+        } else if m.appMenuHas(.forceQuit) {
+            force
+        }
     }
 }
 
@@ -584,11 +616,14 @@ struct FolderTile: View {
             .livePopover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
                 FolderStackView(path: path, close: { state.openPopover = nil }, urls: state.folderContents[path] ?? [])
             }
+            // Like a stack in the macOS Dock: Options ▸, then Open.
             .liveContextMenu {
-                Text(item.displayName)
+                Menu("Options") {
+                    Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                }
                 Divider()
-                Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                Button("Remove from Dock") { withAnimation(.spring(duration: 0.3)) { Store.shared.remove(item.id) } }
+                Button("Open “\(item.displayName)”") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
             }
     }
@@ -915,17 +950,19 @@ struct DockMenuItems: View {
                 }
             }
         }
-        Menu("Add Widget") {
-            ForEach(WidgetKind.categories, id: \.self) { cat in
-                Section(cat) {
-                    ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in
-                        Button { withAnimation { store.add(.widget(w), toDock: dockID) } } label: { Label(w.title, systemImage: w.symbol) }
+        Menu("Add to Dock") {
+            Menu("Widget") {
+                ForEach(WidgetKind.categories, id: \.self) { cat in
+                    Section(cat) {
+                        ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in
+                            Button { withAnimation { store.add(.widget(w), toDock: dockID) } } label: { Label(w.title, systemImage: w.symbol) }
+                        }
                     }
                 }
             }
+            Button("App or Folder…") { AppDelegate.shared.pickAndAdd(dock: dockID) }
+            Button("Separator") { withAnimation { store.add(.separator, toDock: dockID) } }
         }
-        Button("Add App or Folder…") { AppDelegate.shared.pickAndAdd(dock: dockID) }
-        Button("Add Separator") { withAnimation { store.add(.separator, toDock: dockID) } }
         Divider()
         Menu("Visibility") {
             ForEach(VisibilityMode.allCases.filter { d.edge != .floating || $0 != .autoHide }) { m in
@@ -972,8 +1009,8 @@ struct DockMenuItems: View {
             }
             Button("Manage Docks…") { AppDelegate.shared.openSettings(dock: dockID, page: .docks) }
         }
-        Button("Settings…") { AppDelegate.shared.openSettings(dock: dockID) }
         Divider()
+        Button("Settings…") { AppDelegate.shared.openSettings(dock: dockID) }
         Button("Quit DockDock") { NSApp.terminate(nil) }
     }
 }

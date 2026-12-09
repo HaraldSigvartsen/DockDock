@@ -1,13 +1,17 @@
 import AppKit
 import ApplicationServices
+import os
+
+private let fullScreenLog = Logger(subsystem: "app.dockdock.mac", category: "fullscreen")
 
 /// Notices which displays show a full-screen app, so the docks there can step aside the way the macOS Dock does.
 ///
 /// Two kinds of full screen are caught:
 /// - a window that covers the whole display, menu bar area included: borderless full screen in games and video
-///   players, and native full screen on displays without a notch;
-/// - native full screen on a display with a notch, where macOS puts the window just below the notch. A maximized
-///   window sits in exactly the same place, so something else has to tell them apart:
+///   players, and native full screen when the menu bar hides in full screen;
+/// - native full screen with the window just below the top of the display: below the notch, or below the menu bar
+///   when it's set to stay visible in full screen. A maximized window sits in exactly the same place, so something
+///   else has to tell them apart:
 ///   - the "Fullscreen Backdrop" window that macOS puts behind a full-screen Space;
 ///   - Finder's desktop layer, which is on screen on every ordinary Space and missing on a full-screen Space.
 ///     It's only trusted on displays where the desktop has been seen since launch, so turning the Finder desktop
@@ -56,12 +60,20 @@ final class FullScreenWatch {
 
     private func scan() {
         let screens = NSScreen.screens.map {
-            Self.Screen(id: Displays.displayID($0), bounds: CGDisplayBounds(Displays.displayID($0)), notch: $0.safeAreaInsets.top)
+            // The notch, or the menu bar where it stays visible (then a full-screen window starts below it).
+            Self.Screen(id: Displays.displayID($0), bounds: CGDisplayBounds(Displays.displayID($0)),
+                        top: max($0.safeAreaInsets.top, $0.frame.maxY - $0.visibleFrame.maxY))
         }
         queue.async { [weak self] in
             guard let self else { return }
             let found = Self.fullScreenDisplays(screens, desktopSeen: &self.desktopSeen)
-            DispatchQueue.main.async { self.displays = found }
+            DispatchQueue.main.async {
+                if found != self.displays {
+                    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                    fullScreenLog.notice("full screen on displays \(found.sorted(), privacy: .public) (front: \(front, privacy: .public))")
+                }
+                self.displays = found
+            }
         }
     }
 
@@ -69,8 +81,9 @@ final class FullScreenWatch {
         let id: CGDirectDisplayID
         /// In global display coordinates (top-left origin, like the window list).
         let bounds: CGRect
-        /// Height of the notch area at the top, 0 on displays without one.
-        let notch: CGFloat
+        /// How far below the display's top a full-screen window starts: the notch, or a menu bar that stays
+        /// visible; 0 when full screen reaches the top.
+        let top: CGFloat
     }
 
     /// An on-screen window as the window list reports it.
@@ -121,7 +134,7 @@ final class FullScreenWatch {
                 switch match(w.frame, s) {
                 case .covers:
                     found.insert(s.id)
-                case .belowNotch:
+                case .belowTop:
                     let desktopGone = desktopSeen.contains(s.id) && !desktopNow.contains(s.id)
                     if backdrop.contains(s.id) || desktopGone || askApp(w.pid) { found.insert(s.id) }
                 case .none:
@@ -132,14 +145,14 @@ final class FullScreenWatch {
         return found
     }
 
-    enum Match { case covers, belowNotch, none }
+    enum Match { case covers, belowTop, none }
 
     /// How a window's frame relates to a display, with a point of slack for rounding.
     static func match(_ w: CGRect, _ s: Screen) -> Match {
         let b = s.bounds, e: CGFloat = 1.5
         guard w.minX <= b.minX + e, w.maxX >= b.maxX - e, w.maxY >= b.maxY - e else { return .none }
         if w.minY <= b.minY + e { return .covers }
-        if s.notch > 0, abs(w.minY - (b.minY + s.notch)) <= 2 { return .belowNotch }
+        if s.top > 0, abs(w.minY - (b.minY + s.top)) <= 2 { return .belowTop }
         return .none
     }
 

@@ -7,7 +7,6 @@ import SwiftUI
 /// Drag a dock to another edge or display (floating docks: anywhere on a display); click one to
 /// select it and edit it in the card below the map.
 struct DockMapView: View {
-    var onEdit: (UUID) -> Void = { _ in }
     @ObservedObject var store = Store.shared
     @ObservedObject var model = DMModel.shared
 
@@ -27,7 +26,6 @@ struct DockMapView: View {
                 DMCanvas(selected: selected)
                 if !offline.isEmpty { offlineTray(offline, selected: selected) }
             }
-            DMDockCard(dockID: selected, onEdit: onEdit)
         }
     }
 
@@ -625,110 +623,5 @@ private struct DMBar: View {
         .padding(.horizontal, 6).padding(.vertical, 1.5)
         .background(Capsule().fill(selected ? AnyShapeStyle(dock.theme.accent.color) : AnyShapeStyle(Color.black.opacity(0.4))))
         .fixedSize()
-    }
-}
-
-/// A tiny display with the dock's bar at its edge and alignment (vertical bar for left/right docks).
-private struct DMGlyph: View {
-    let edge: DockEdge
-    let align: DockAlign
-    let color: Color
-
-    var body: some View {
-        let vertical = edge.dmVertical
-        let along: Alignment = align == .leading ? .leading : (align == .center ? .center : .trailing)
-        let h: HorizontalAlignment = vertical ? (edge.rawValue == "left" ? .leading : .trailing)
-            : (edge == .floating ? .center : along.horizontal)
-        let v: VerticalAlignment = vertical ? (align == .leading ? .top : (align == .center ? .center : .bottom))
-            : (edge == .top ? .top : (edge == .bottom ? .bottom : .center))
-        ZStack(alignment: Alignment(horizontal: h, vertical: v)) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(color.opacity(0.9), lineWidth: 1.3)
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(color)
-                .frame(width: vertical ? 3 : 11, height: vertical ? 8 : 3)
-                .padding(3)
-        }
-        .frame(width: 24, height: 17)
-    }
-}
-
-// MARK: - Selected dock card
-
-private struct DMDockCard: View {
-    let dockID: UUID
-    var onEdit: (UUID) -> Void
-    @ObservedObject var store = Store.shared
-
-    var body: some View {
-        let d = store.dock(dockID)
-        let profile = store.profile(forDock: dockID)
-        let shared = store.config.docks.filter { $0.id != dockID && store.profile(forDock: $0.id).id == profile.id }.map(\.name)
-        Card(title: "Selected Dock") {
-            HStack(spacing: 12) {
-                DMGlyph(edge: d.edge, align: d.align, color: d.theme.accent.color)
-                TextField("Name", text: Binding(get: { store.dock(dockID).name },
-                                                set: { v in store.updateDock(dockID) { $0.name = String(v.prefix(24)) } }))
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer(minLength: 8)
-                Text(d.enabled ? "On" : "Off").font(.caption).foregroundStyle(.secondary)
-                Toggle("", isOn: Binding(get: { store.dock(dockID).enabled },
-                                         set: { v in withAnimation(.easeOut(duration: 0.2)) { store.updateDock(dockID) { $0.enabled = v } } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(d.enabled && store.enabledDockCount <= 1)
-                    .help(d.enabled && store.enabledDockCount <= 1 ? "The last Dock that is on can't be turned off"
-                          : (d.enabled ? "Turn Off Dock" : "Turn On Dock"))
-            }
-            .padding(.vertical, 11)
-            Divider().opacity(0.6)
-            Row(title: "Profile", subtitle: shared.isEmpty ? nil : "Also shown in " + shared.joined(separator: ", ")) {
-                Picker("", selection: Binding(get: { store.profile(forDock: dockID).id },
-                                              set: { store.setProfile($0, forDock: dockID) })) {
-                    ForEach(store.config.profiles) { Text($0.name).tag($0.id) }
-                }
-                .labelsHidden()
-                .frame(width: 180)
-            }
-            Row(title: "Position") {
-                Picker("", selection: Binding(get: { store.dock(dockID).edge },
-                                              set: { v in withAnimation(.spring(duration: 0.35)) { store.updateDock(dockID) { $0.edge = v } } })) {
-                    ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: CGFloat(DockEdge.allCases.count) * 76)
-            }
-            Row(title: "Display", subtitle: Displays.screen(for: d) == nil ? "Hidden until the display is connected again" : nil) {
-                Text(Displays.describe(d)).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 8) {
-                Button { onEdit(dockID) } label: { Label("Edit Dock…", systemImage: "slider.horizontal.3") }
-                    .buttonStyle(.borderedProminent)
-                Button {
-                    let id = store.duplicateDock(dockID)
-                    withAnimation(.easeOut(duration: 0.15)) { DMModel.shared.select(id) }
-                } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                Spacer()
-                Button(role: .destructive) { confirmDelete(d) } label: { Label("Delete…", systemImage: "trash") }
-                    .disabled(store.config.docks.count <= 1)
-                    .help(store.config.docks.count <= 1 ? "The last Dock can't be deleted" : "Delete this Dock")
-            }
-            .padding(.vertical, 12)
-        }
-    }
-
-    private func confirmDelete(_ d: DockConfig) {
-        guard store.config.docks.count > 1 else { return }
-        let a = NSAlert()
-        a.messageText = "Delete “\(d.name)”?"
-        a.informativeText = "The Dock will be removed. The Profile it shows is kept."
-        a.addButton(withTitle: "Delete")
-        a.addButton(withTitle: "Cancel")
-        a.buttons.first?.hasDestructiveAction = true
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        let next = store.config.docks.first { $0.id != d.id }?.id
-        withAnimation { store.deleteDock(d.id) }
-        if let next { DMModel.shared.select(next) }
     }
 }
