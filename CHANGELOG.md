@@ -3,6 +3,8 @@
 Each release's section is used as its GitHub release notes and in the update alert, so the first lines should be
 the ones people read. `Tools/release.sh` takes the section for the version in `Resources/Info.plist`.
 
+## Unreleased
+
 ## 2.3
 
 - **Update notifications.** When a new version is out, DockDock shows a notification with an **Install and Relaunch** button, once per version. Click the notification for the release notes. The menu bar icon gets a red dot, and the menu starts with **Update to DockDock …**, until you've updated. Without notification permission you get the alert instead.
