@@ -386,7 +386,8 @@ enum SelfTest {
             check(rel?.version == "2.2" && rel?.sha256 == "abcdef" && rel?.zip.host == "github.com"
                   && Updater.parseRelease(releaseJSON("evil.example", "DockDock-2.2.zip")) == nil
                   && Updater.parseRelease(releaseJSON("github.com", "Other-2.2.zip")) == nil
-                  && Updater.plainNotes(rel?.notes ?? "") == "New\n• Menus above icons",
+                  && Updater.plainNotes(rel?.notes ?? "") == "New\n• Menus above icons"
+                  && Updater.plainNotes("- one\n\n## Install\n1. Download it") == "• one",
                   "update release: the DockDock zip on github.com with its digest; other hosts and files are refused")
             let left = try? JSONDecoder().decode(DockConfig.self, from: #"{"edge":"left","hoverEffect":"lift"}"#.data(using: .utf8)!)
             check(left?.edge == .left && left?.hoverEffect == .lift && DockEdge(rawValue: "right") == .right,

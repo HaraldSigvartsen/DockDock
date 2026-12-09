@@ -214,7 +214,9 @@ final class Updater: ObservableObject {
 
     /// The release notes as a short plain paragraph for the alert.
     nonisolated static func plainNotes(_ md: String) -> String {
-        let lines = md.split(separator: "\n").map { line -> String in
+        // The install instructions at the end of the release page mean nothing to someone who's updating.
+        let whatsNew = md.range(of: "\n## Install").map { String(md[..<$0.lowerBound]) } ?? md
+        let lines = whatsNew.split(separator: "\n").map { line -> String in
             var l = line.trimmingCharacters(in: .whitespaces)
             while l.hasPrefix("#") { l.removeFirst() }
             if l.hasPrefix("- ") || l.hasPrefix("* ") { l = "• " + l.dropFirst(2) }

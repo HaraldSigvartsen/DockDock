@@ -1,6 +1,43 @@
 # DockDock – backlog
 
-## Round 3 (9 Dec 2026, towards 2.2)
+## Round 4 (9 Dec 2026, from the target picture in [docs/VISION.md](docs/VISION.md))
+
+Shipped since round 3: 2.2 and 2.3 (see CHANGELOG.md). Ranked by how much of "feels like macOS" they close.
+
+### K. Feels like macOS (pillar A)
+1. ⬜ **Stacks:** folder as fan, grid or list with sorting, plus Open in Finder. L
+2. ⬜ **Keyboard access:** ⌃Fn A to focus the dock, arrows, ↑ for the menu, type to select, Return. L
+3. ⬜ **Recents per app** in the menu (the Tahoe behaviour for hidden apps too). M
+4. ⬜ **Progress on the icon** (downloads, builds) and a poof when dragging an item out. M
+5. ⬜ **Drag a file onto an icon** to open it with that app, spring-loaded folders. M
+
+### L. Windows (pillar B)
+1. ⬜ Preview buttons: close and minimise on each thumbnail. M
+2. ⬜ Visibility mode **"hide when a window covers it"** (Intellihide). M
+3. ⬜ Minimised windows next to the divider, like macOS. M
+4. ⬜ ⌘⇥-style switcher with thumbnails. L
+5. ⬜ Per-app exclusions for keep-windows-clear. S
+
+### M. Widgets and looks (pillars C and E)
+1. ⬜ Widget gallery with live previews and a per-widget settings page. L
+2. ⬜ 20 more widgets: CPU temperature, Music queue, screen recorder, Focus mode, Wi-Fi, VPN … L
+3. ⬜ Theme import and export, light and dark variants that follow the system. M
+4. ⬜ Scripted widgets (manifest plus script or Shortcut). L
+5. ⬜ Share a whole dock as a file. M
+
+### N. Trust and quality (pillar F)
+1. ✅ Update alert shows only what's new, not the install steps (in the next release).
+2. ⬜ Developer ID signing and notarization (needs a paid Apple developer account). L
+3. ⬜ First-run permissions checklist. M
+4. ⬜ GitHub Actions: build and self-test on every push. M
+5. ⬜ Idle CPU and wakeup budget measured in the self-test, with two docks. M
+
+### O. Decisions for Harald (see VISION.md §7)
+Free forever or paid tier · notarization · scripted widgets · taskbar mode · which pillar first.
+
+---
+
+## Round 3 (9 Dec 2026, towards 2.2 — shipped as 2.2 and 2.3)
 
 Status: ✅ done and installed · 🟡 built, not checked in daily use · ⬜ open · ❓ needs a decision or detail from Harald.
 Effort: S under an hour, M a few hours, L a day or more.
