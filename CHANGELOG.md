@@ -5,6 +5,8 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 ## Unreleased
 
+- **Window previews: close, minimise, middle-click.** Hover a thumbnail for a red close and a yellow minimise button, or middle-click it to close that window. Minimised windows are listed last, dimmed and marked Minimised; click one to bring it back. The list updates in place, and the preview closes when no windows are left. The buttons need Accessibility; without it previews work as before.
+
 ## 2.3
 
 - **Update notifications.** When a new version is out, DockDock shows a notification with an **Install and Relaunch** button, once per version. Click the notification for the release notes. The menu bar icon gets a red dot, and the menu starts with **Update to DockDock …**, until you've updated. Without notification permission you get the alert instead.

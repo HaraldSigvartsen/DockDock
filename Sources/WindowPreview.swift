@@ -122,6 +122,55 @@ struct WPWindow: Identifiable, @unchecked Sendable {
     let ax: AXUIElement?
 }
 
+/// What one window looked like when read from Accessibility, before it becomes a preview card.
+struct WPWindowRecord {
+    var subrole: String?
+    var size: CGSize
+    var origin: CGPoint = .zero
+    var minimized = false
+    var title = ""
+    var windowID: CGWindowID = 0
+    var ax: AXUIElement?
+}
+
+/// The preview list as plain data (no Accessibility calls), so ordering and the button rules can be self-tested.
+enum WPWindowList {
+    /// Real windows only (standard or dialog, not tiny), open ones first, minimised ones last, each group in AX order.
+    static func build(pid: pid_t, records: [WPWindowRecord]) -> [WPWindow] {
+        var open: [WPWindow] = [], minimised: [WPWindow] = []
+        for (i, r) in records.enumerated() {
+            guard r.subrole == kAXStandardWindowSubrole || r.subrole == kAXDialogSubrole else { continue }
+            if r.size != .zero, r.size.width < 50 || r.size.height < 40 { continue }
+            let item = WPWindow(id: r.windowID != 0 ? "w\(r.windowID)" : "p\(pid)-\(i)", windowID: r.windowID,
+                                title: r.title, minimized: r.minimized,
+                                frame: CGRect(origin: r.origin, size: r.size), ax: r.ax)
+            if r.minimized { minimised.append(item) } else { open.append(item) }
+        }
+        return open + minimised
+    }
+
+    /// The list after a window was closed: the rest, unchanged. Empty means the preview should close.
+    static func removing(_ id: String, from list: [WPWindow]) -> [WPWindow] { list.filter { $0.id != id } }
+
+    /// The list after a window was minimised: it moves to the minimised group, still listed (so the preview stays).
+    static func minimising(_ id: String, in list: [WPWindow]) -> [WPWindow] {
+        guard let w = list.first(where: { $0.id == id }), !w.minimized else { return list }
+        let m = WPWindow(id: w.id, windowID: w.windowID, title: w.title, minimized: true, frame: w.frame, ax: w.ax)
+        let rest = list.filter { $0.id != id }
+        let firstMin = rest.firstIndex { $0.minimized } ?? rest.count
+        return Array(rest[..<firstMin]) + [m] + Array(rest[firstMin...])
+    }
+
+    /// Hover buttons need Accessibility (they press the window's own buttons). A minimised window can't be minimised again.
+    static func buttons(trusted: Bool, hovered: Bool, minimised: Bool) -> (close: Bool, minimise: Bool) {
+        guard trusted, hovered else { return (false, false) }
+        return (true, !minimised)
+    }
+
+    /// Middle-click closes the window under the pointer, only with Accessibility.
+    static func middleClickTarget(trusted: Bool, hoveredID: String?) -> String? { trusted ? hoveredID : nil }
+}
+
 @MainActor
 final class WPModel: ObservableObject {
     @Published var pid: pid_t = 0
@@ -138,6 +187,7 @@ final class WPModel: ObservableObject {
 
     var onSelect: @MainActor (WPWindow) -> Void = { _ in }
     var onClose: @MainActor (WPWindow) -> Void = { _ in }
+    var onMinimize: @MainActor (WPWindow) -> Void = { _ in }
     var onRequestAccess: @MainActor () -> Void = {}
 }
 
@@ -429,6 +479,7 @@ final class WindowPreviewController {
         let m = WPModel()
         m.onSelect = { [weak self] w in self?.select(w) }
         m.onClose = { [weak self] w in self?.close(w) }
+        m.onMinimize = { [weak self] w in self?.minimize(w) }
         m.onRequestAccess = { [weak self] in
             self?.dismiss()
             WPWindowSource.requestScreenRecording()
@@ -511,6 +562,13 @@ final class WindowPreviewController {
             MainActor.assumeIsolated { WindowPreviewController.shared.dismiss() }
             return e
         }) { monitors.append(m) }
+        // Middle-click on a thumbnail closes that window (needs Accessibility, like the close button).
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp, handler: { e in
+            guard e.buttonNumber == 2 else { return e }
+            let number = e.window?.windowNumber
+            let handled = MainActor.assumeIsolated { WindowPreviewController.shared.middleClick(windowNumber: number) }
+            return handled ? nil : e
+        }) { monitors.append(m) }
         // A plain mouse wheel only scrolls vertically: turn it sideways over a horizontal, scrolling list.
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { e in
             guard !e.hasPreciseScrollingDeltas, e.scrollingDeltaX == 0, e.scrollingDeltaY != 0 else { return e }
@@ -534,6 +592,14 @@ final class WindowPreviewController {
     private func wantsSidewaysWheel(windowNumber: Int?) -> Bool {
         guard let panel, windowNumber == panel.windowNumber, let m = model?.metrics else { return false }
         return m.scrolls && !m.vertical
+    }
+
+    private func middleClick(windowNumber: Int?) -> Bool {
+        guard let panel, windowNumber == panel.windowNumber, let model,
+              let id = WPWindowList.middleClickTarget(trusted: model.canClose, hoveredID: model.hoveredID),
+              let w = model.windows.first(where: { $0.id == id }) else { return false }
+        close(w)
+        return true
     }
 
     private func stopTracking() {
@@ -580,15 +646,27 @@ final class WindowPreviewController {
 
     private func close(_ w: WPWindow) {
         guard let model else { return }
-        let pid = model.pid
         DispatchQueue.global(qos: .userInteractive).async { WPWindowSource.close(w) }
+        applyEdit(WPWindowList.removing(w.id, from: model.windows))
+    }
+
+    private func minimize(_ w: WPWindow) {
+        guard let model else { return }
+        DispatchQueue.global(qos: .userInteractive).async { WPWindowSource.minimize(w) }
+        applyEdit(WPWindowList.minimising(w.id, in: model.windows))
+    }
+
+    /// Shows `list` in place after a close or minimise; with no windows left the preview closes.
+    private func applyEdit(_ list: [WPWindow]) {
+        guard let model else { return }
+        let pid = model.pid
         withAnimation(.easeOut(duration: 0.15)) {
-            model.windows.removeAll { $0.id == w.id }
+            model.windows = list
             model.hoveredID = nil
         }
-        if model.windows.isEmpty { hide(spring: false); return }
+        if list.isEmpty { hide(spring: false); return }
         layoutPanel()
-        // Re-read after the app had time to close it (it may also have refused, e.g. unsaved changes).
+        // Re-read after the app had time to act (it may also have refused, e.g. unsaved changes).
         let ax = AXIsProcessTrusted(), sc = CGPreflightScreenCaptureAccess()
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 450_000_000)
@@ -597,7 +675,7 @@ final class WindowPreviewController {
             }.value
             guard let self, self.isShown, let model = self.model, model.pid == pid else { return }
             if list.isEmpty { self.hide(spring: false); return }
-            if list.map(\.id) != model.windows.map(\.id) {
+            if list.map(\.id) != model.windows.map(\.id) || list.map(\.minimized) != model.windows.map(\.minimized) {
                 model.windows = list
                 self.layoutPanel()
                 self.applyCachedThumbs()
@@ -757,26 +835,19 @@ enum WPWindowSource {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.6)
         guard let list = copy(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
-        var open: [WPWindow] = [], minimized: [WPWindow] = []
-        for (i, w) in list.enumerated() {
+        var records: [WPWindowRecord] = []
+        for w in list {
             AXUIElementSetMessagingTimeout(w, 0.6)
-            let subrole = copy(w, kAXSubroleAttribute) as? String
-            guard subrole == kAXStandardWindowSubrole || subrole == kAXDialogSubrole else { continue }
-            let pos = point(copy(w, kAXPositionAttribute))
-            let dims = size(copy(w, kAXSizeAttribute))
-            if dims != .zero, dims.width < 50 || dims.height < 40 { continue }
             var wid: CGWindowID = 0
             if let f = getWindowID, f(w, &wid) != .success { wid = 0 }
-            let isMin = (copy(w, kAXMinimizedAttribute) as? Bool) ?? false
-            let item = WPWindow(id: wid != 0 ? "w\(wid)" : "p\(pid)-\(i)",
-                                windowID: wid,
-                                title: (copy(w, kAXTitleAttribute) as? String) ?? "",
-                                minimized: isMin,
-                                frame: CGRect(origin: pos, size: dims),
-                                ax: w)
-            if isMin { minimized.append(item) } else { open.append(item) }
+            records.append(WPWindowRecord(subrole: copy(w, kAXSubroleAttribute) as? String,
+                                          size: size(copy(w, kAXSizeAttribute)),
+                                          origin: point(copy(w, kAXPositionAttribute)),
+                                          minimized: (copy(w, kAXMinimizedAttribute) as? Bool) ?? false,
+                                          title: (copy(w, kAXTitleAttribute) as? String) ?? "",
+                                          windowID: wid, ax: w))
         }
-        return open + minimized
+        return WPWindowList.build(pid: pid, records: records)
     }
 
     /// Fallback without Accessibility: normal-level windows that are on screen (current Space).
@@ -848,10 +919,20 @@ enum WPWindowSource {
     }
 
     /// Presses the window's close button (the app may still ask to save).
-    static func close(_ w: WPWindow) {
-        guard let ax = w.ax, let button = copy(ax, kAXCloseButtonAttribute),
-              CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
-        AXUIElementPerformAction(unsafeBitCast(button, to: AXUIElement.self), kAXPressAction as CFString)
+    static func close(_ w: WPWindow) { press(w, kAXCloseButtonAttribute) }
+
+    /// Presses the window's minimise button; windows without one (some dialogs) are minimised through the attribute.
+    static func minimize(_ w: WPWindow) {
+        if !press(w, kAXMinimizeButtonAttribute), let ax = w.ax {
+            AXUIElementSetAttributeValue(ax, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+        }
+    }
+
+    @discardableResult
+    private static func press(_ w: WPWindow, _ buttonAttribute: String) -> Bool {
+        guard let ax = w.ax, let button = copy(ax, buttonAttribute),
+              CFGetTypeID(button) == AXUIElementGetTypeID() else { return false }
+        return AXUIElementPerformAction(unsafeBitCast(button, to: AXUIElement.self), kAXPressAction as CFString) == .success
     }
 
     /// Shows the system prompt (first time only) and opens Privacy & Security → Screen Recording.
@@ -1011,6 +1092,7 @@ struct WPPanelView: View {
                       interactive: interactive,
                       onSelect: { model.onSelect(w) },
                       onClose: { model.onClose(w) },
+                      onMinimize: { model.onMinimize(w) },
                       onHover: { inside in
                           if inside { model.hoveredID = w.id } else if model.hoveredID == w.id { model.hoveredID = nil }
                       })
@@ -1049,6 +1131,7 @@ struct WPCard: View {
     let interactive: Bool
     let onSelect: @MainActor () -> Void
     let onClose: @MainActor () -> Void
+    let onMinimize: @MainActor () -> Void
     let onHover: @MainActor (Bool) -> Void
 
     private var title: String { window.title.isEmpty ? fallbackTitle : window.title }
@@ -1070,7 +1153,14 @@ struct WPCard: View {
                 .fill(Color.primary.opacity(hovered ? 0.11 : 0))
         }
         .overlay(alignment: .topLeading) {
-            if hovered && canClose { closeButton }
+            let shown = WPWindowList.buttons(trusted: canClose, hovered: hovered, minimised: window.minimized)
+            if shown.close {
+                HStack(spacing: 5) {
+                    lightButton("xmark", Color(red: 1.0, green: 0.37, blue: 0.34), onClose)
+                    if shown.minimise { lightButton("minus", Color(red: 1.0, green: 0.74, blue: 0.18), onMinimize) }
+                }
+                .padding(.top, 1).padding(.leading, 1)
+            }
         }
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .onTapGesture { onSelect() }
@@ -1123,7 +1213,7 @@ struct WPCard: View {
     private var minimizedBadge: some View {
         HStack(spacing: 3) {
             Image(systemName: "dock.arrow.down.rectangle").font(.system(size: 9, weight: .semibold))
-            Text("Minimized").font(.system(size: 10, weight: .semibold))
+            Text("Minimised").font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(Color.white)
         .padding(.horizontal, 7)
@@ -1132,19 +1222,20 @@ struct WPCard: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
     }
 
-    private var closeButton: some View {
-        Button { onClose() } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.95))
-                .frame(width: 18, height: 18)
-                .background(Circle().fill(Color(white: 0.22).opacity(0.92)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+    /// A small traffic-light dot with its glyph.
+    private func lightButton(_ symbol: String, _ color: Color, _ action: @escaping @MainActor () -> Void) -> some View {
+        Button { action() } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 7, weight: .heavy))
+                .foregroundStyle(Color.black.opacity(0.62))
+                .frame(width: 14, height: 14)
+                .background(Circle().fill(color))
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                .frame(width: 18, height: 18)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .offset(x: 1, y: 1)
     }
 }
 
