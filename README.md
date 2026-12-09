@@ -47,7 +47,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>It does more</h3>
-      Run several docks at once. Fill them with apps, folders and more than 50 live widgets.
+      Run several docks at once. Fill them with apps, folders and more than 70 live widgets.
     </td>
     <td width="33%" valign="top">
       <h3>It stays out of the way</h3>
