@@ -22,6 +22,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case batteryHealth, cpuCores, memory, thermal, volumes
     case wifi, vpn, localIP, topProcesses, aboutMac, timeMachine, powerActions
     case hiddenFiles, desktopIcons, dice, generator, textTools
+    case weekNumber, moonPhase, macTips, counter, eyeBreak, focus
     var id: String { rawValue }
 
     /// Registry entry for add-on widgets (nil for the built-in ones).

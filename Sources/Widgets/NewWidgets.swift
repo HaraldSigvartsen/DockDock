@@ -26,6 +26,13 @@ enum NewWidgets {
         WidgetSpec(raw: "dice", title: "Dice & Coin", symbol: "dice", category: "Productivity", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "generator", title: "Generators", symbol: "wand.and.stars", category: "Productivity", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "textTools", title: "Text Tools", symbol: "textformat", category: "Files & Content", hasPopover: true, hoverLabel: true),
+        // Time and everyday
+        WidgetSpec(raw: "weekNumber", title: "Week Number", symbol: "calendar.badge.clock", category: "Time & Calendar"),
+        WidgetSpec(raw: "moonPhase", title: "Moon Phase", symbol: "moonphase.waxing.gibbous", category: "Time & Calendar", widthFactor: 1.3, hasPopover: true),
+        WidgetSpec(raw: "macTips", title: "Mac Tips", symbol: "lightbulb", category: "Productivity", widthFactor: 2, hasPopover: true),
+        WidgetSpec(raw: "counter", title: "Counter", symbol: "plus.circle", category: "Productivity", hoverLabel: true),
+        WidgetSpec(raw: "eyeBreak", title: "Eye Break", symbol: "eye", category: "Productivity", hoverLabel: true),
+        WidgetSpec(raw: "focus", title: "Focus", symbol: "moon.fill", category: "Controls", widthFactor: 1.2),
     ]
 
     @ViewBuilder static func view(_ raw: String, ctx: WidgetContext) -> some View {
@@ -41,6 +48,12 @@ enum NewWidgets {
         case "dice": DiceWidget(ctx: ctx)
         case "generator": GeneratorWidget(ctx: ctx)
         case "textTools": TextToolsWidget(ctx: ctx)
+        case "weekNumber": WeekNumberWidget(ctx: ctx)
+        case "moonPhase": MoonPhaseWidget(ctx: ctx)
+        case "macTips": MacTipsWidget(ctx: ctx)
+        case "counter": CounterWidget(ctx: ctx)
+        case "eyeBreak": EyeBreakWidget(ctx: ctx)
+        case "focus": FocusWidget(ctx: ctx)
         case "timeMachine": TimeMachineWidget(ctx: ctx)
         case "aboutMac": AboutMacWidget(ctx: ctx)
         case "topProcesses": TopProcessesWidget(ctx: ctx)
@@ -64,6 +77,11 @@ enum NewWidgets {
         case "dice": DiceWidgetMenu(ctx: ctx)
         case "generator": GeneratorWidgetMenu(ctx: ctx)
         case "textTools": TextToolsWidgetMenu(ctx: ctx)
+        case "weekNumber": WeekNumberWidgetMenu(ctx: ctx)
+        case "macTips": MacTipsWidgetMenu(ctx: ctx)
+        case "counter": CounterWidgetMenu(ctx: ctx)
+        case "eyeBreak": EyeBreakWidgetMenu(ctx: ctx)
+        case "focus": FocusWidgetMenu(ctx: ctx)
         case "timeMachine": TimeMachineWidgetMenu(ctx: ctx)
         case "aboutMac": AboutMacWidgetMenu(ctx: ctx)
         case "topProcesses": TopProcessesWidgetMenu(ctx: ctx)
@@ -85,6 +103,8 @@ enum NewWidgets {
         case "dice": DiceWidgetPopover(ctx: ctx)
         case "generator": GeneratorWidgetPopover(ctx: ctx)
         case "textTools": TextToolsWidgetPopover(ctx: ctx)
+        case "moonPhase": MoonPhaseWidgetPopover(ctx: ctx)
+        case "macTips": MacTipsWidgetPopover(ctx: ctx)
         case "timeMachine": TimeMachineWidgetPopover(ctx: ctx)
         case "aboutMac": AboutMacWidgetPopover(ctx: ctx)
         case "topProcesses": TopProcessesWidgetPopover(ctx: ctx)
@@ -102,6 +122,7 @@ enum NewWidgets {
     static func didRemove(_ raw: String, id: UUID) {
         switch raw {
         case "dice": NWDiceModel.shared.forget(id)
+        case "macTips": NWTipsModel.shared.forget(id)
         default: break
         }
     }

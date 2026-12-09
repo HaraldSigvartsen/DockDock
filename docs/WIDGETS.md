@@ -56,12 +56,12 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **b
 | Dice & Coin (2d6+3 notation) | ours | no | S | have (`dice`) |
 | Generators (UUID, password, lorem ipsum) | ours | no | S | have (`generator`) |
 | Text Tools (plain text, case, trim on the clipboard) | ours | no | S | have (`textTools`) |
-| Week Number (week, day of year, quarter) | ours | no | S | building |
-| Moon Phase | ours | no | S | building |
-| Mac Tips (keyboard shortcuts, one a day) | macOS (Tips) | no | S | building |
-| Counter (tap to count, resets daily) | ours | no | S | building |
-| Eye Break (20-20-20 reminder) | ours | no | M | building |
-| Focus (current Focus, open settings) | macOS (Focus) | Full Disk Access to read the state | M | building |
+| Week Number (week, day of year, quarter) | ours | no | S | have (`weekNumber`) |
+| Moon Phase | ours | no | S | have (`moonPhase`) |
+| Mac Tips (keyboard shortcuts, one a day) | macOS (Tips) | no | S | have (`macTips`) |
+| Counter (tap to count, resets daily) | ours | no | S | have (`counter`) |
+| Eye Break (20-20-20 reminder) | ours | no | M | have (`eyeBreak`) |
+| Focus (current Focus, open settings) | macOS (Focus) | Full Disk Access to read the state | M | have (`focus`) |
 | CPU temperature and fan speed | CoolDock | would need private SMC/HID sensors | L | skip: no public API, see Thermal State |
 | Display brightness | CoolDock | no public API on Apple Silicon | M | skip |
 | Public IP | CoolDock-style | network | S | skip: no network calls (AUTOPILOT) |

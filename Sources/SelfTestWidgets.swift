@@ -10,6 +10,7 @@ enum SelfTestWidgets {
         slice1(check)
         slice2(check)
         slice3(check)
+        slice4(check)
     }
 
     /// Every new widget has a unique id, a name, a known category, a WidgetKind case and a view for each part it declares.
@@ -241,5 +242,79 @@ enum SelfTestWidgets {
               "a URL slug drops accents and punctuation")
         let st = NWText.stats("one two\nthree")
         check(st.chars == 13 && st.words == 3 && st.lines == 2 && NWText.stats("").lines == 0, "text statistics count characters, words and lines")
+    }
+
+    // MARK: Slice 4: Week Number, Moon Phase, Mac Tips, Counter, Eye Break, Focus
+
+    private static func slice4(_ check: (Bool, String) -> Void) {
+        let utc = TimeZone(identifier: "UTC")!
+        func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = utc
+            return c.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+        }
+        let dec31 = NWWeek.info(date(2026, 12, 31), timeZone: utc)
+        check(dec31.week == 53 && dec31.yearOfWeek == 2026 && dec31.dayOfYear == 365 && dec31.daysLeft == 0 && dec31.quarter == 4,
+              "week numbers follow ISO 8601 (31 Dec 2026 is week 53)")
+        let jan1 = NWWeek.info(date(2027, 1, 1), timeZone: utc)
+        check(jan1.week == 53 && jan1.yearOfWeek == 2026 && jan1.dayOfYear == 1 && jan1.quarter == 1 && jan1.daysInYear == 365,
+              "the first days of January can still belong to last year's last week")
+        let leap = NWWeek.info(date(2028, 3, 1), timeZone: utc)
+        check(leap.daysInYear == 366 && leap.dayOfYear == 61 && leap.quarter == 1 && NWWeek.info(date(2026, 9, 1), timeZone: utc).week == 36,
+              "leap years have 366 days and week 36 starts in early September")
+
+        let newMoon = NWMoon.cycle(date(2024, 4, 8, 18)), fullMoon = NWMoon.cycle(date(2024, 1, 25, 18))
+        check((newMoon < 0.04 || newMoon > 0.96) && abs(fullMoon - 0.5) < 0.04, "the moon cycle matches the new moon of 8 Apr 2024 and the full moon of 25 Jan 2024")
+        check(NWMoon.phase(0).name == "New Moon" && NWMoon.phase(0.25).name == "First Quarter" && NWMoon.phase(0.5).symbol == "moonphase.full.moon"
+              && NWMoon.phase(0.75).name == "Last Quarter" && NWMoon.phase(0.99).name == "New Moon" && NWMoon.phase(0.1).name == "Waxing Crescent"
+              && abs(NWMoon.illumination(0.5) - 1) < 1e-9 && NWMoon.illumination(0) < 1e-9 && abs(NWMoon.illumination(0.25) - 0.5) < 1e-9,
+              "moon phases have names, symbols and an illuminated share")
+        let now = date(2026, 12, 9)
+        let nextFull = NWMoon.next(0.5, after: now), nextNew = NWMoon.next(0, after: now)
+        check(nextFull > now && nextFull.timeIntervalSince(now) <= 29.6 * 86400 && abs(NWMoon.cycle(nextFull) - 0.5) < 0.01
+              && nextNew > now && (NWMoon.cycle(nextNew) < 0.01 || NWMoon.cycle(nextNew) > 0.99), "the next full and new moon lie within one cycle")
+
+        let tips = NWTips.all
+        check(tips.count >= 30 && Set(tips.map(\.keys)).count == tips.count && tips.allSatisfy { !$0.keys.isEmpty && !$0.text.isEmpty },
+              "every Mac tip has keys and text, and no tip is listed twice (\(tips.count) tips)")
+        check(NWTips.tip(day: 5) == NWTips.tip(day: 5) && NWTips.tip(day: 5, offset: 1) == NWTips.tip(day: 6) && NWTips.tip(day: -1) == tips.last
+              && NWTips.tip(day: 0, offset: tips.count) == NWTips.tip(day: 0), "the tip of the day is stable, a click steps to the next and it wraps around")
+
+        check(NWCounter.value(count: "5", day: "2026-12-09", today: "2026-12-09", daily: true) == 5
+              && NWCounter.value(count: "5", day: "2026-12-08", today: "2026-12-09", daily: true) == 0
+              && NWCounter.value(count: "5", day: "2026-12-08", today: "2026-12-09", daily: false) == 5
+              && NWCounter.value(count: nil, day: nil, today: "x", daily: true) == 0 && NWCounter.value(count: "-3", day: "x", today: "x", daily: true) == 0,
+              "a daily counter starts again on a new day, a total counter doesn't, and bad data reads 0")
+
+        var eye = NWEyeBreak()
+        let t0 = Date(timeIntervalSince1970: 1_780_000_000)
+        check(eye.phase == .stopped && !eye.advance(now: t0.addingTimeInterval(9999)), "a stopped eye break never changes phase")
+        eye.start(now: t0)
+        check(eye.phase == .working && eye.remaining(now: t0) == 1200 && !eye.advance(now: t0.addingTimeInterval(1199)), "an eye break works for 20 minutes first")
+        check(eye.advance(now: t0.addingTimeInterval(1200)) && eye.phase == .resting && eye.remaining(now: t0.addingTimeInterval(1200)) == 20,
+              "then asks for 20 seconds of looking away")
+        check(eye.advance(now: t0.addingTimeInterval(1221)) && eye.phase == .working && eye.remaining(now: t0.addingTimeInterval(1221)) == 1200,
+              "and goes back to work, and so on")
+        eye.stop()
+        check(eye.phase == .stopped && NWEyeBreak.text(1200) == "20 min" && NWEyeBreak.text(19.2) == "20 s" && NWEyeBreak.text(59) == "59 s" && NWEyeBreak.text(0) == "0 s",
+              "stopping ends the cycle and times read as minutes or seconds")
+
+        let assertions = try? JSONSerialization.jsonObject(with: Data("""
+        {"data":[{"storeAssertionRecords":[{"assertionUUID":"A","assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.focus.work"}},
+        {"assertionUUID":"B","assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.focus.work"}}]}],"header":{"x":1}}
+        """.utf8))
+        let configs = try? JSONSerialization.jsonObject(with: Data("""
+        {"data":[{"modeConfigurations":{"com.apple.focus.work":{"mode":{"modeIdentifier":"com.apple.focus.work","name":"Office"}},
+        "com.apple.focus.reading":{"mode":{"modeIdentifier":"com.apple.focus.reading","name":"Reading"}}}}]}
+        """.utf8))
+        let modes = assertions.map(NWFocus.activeModes) ?? []
+        let names = configs.map(NWFocus.names) ?? [:]
+        check(modes == ["com.apple.focus.work"] && names["com.apple.focus.work"] == "Office" && NWFocus.name(modes[0], names: names) == "Office",
+              "the active Focus is found in the Do Not Disturb database and named from its configuration")
+        check(NWFocus.activeModes(["data": [["storeAssertionRecords": []]]]).isEmpty && NWFocus.name("com.apple.donotdisturb.mode.default", names: [:]) == "Do Not Disturb"
+              && NWFocus.name("com.example.focus.deep-work", names: [:]) == "Deep Work", "no assertion means Focus is off, and unknown modes get a readable name")
+        switch NWFocus.read() {
+        case .needsAccess, .off, .on: check(true, "reading the Focus state ends in a clear state (needs Full Disk Access, off, or on)")
+        }
     }
 }
