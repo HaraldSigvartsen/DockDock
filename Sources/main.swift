@@ -255,16 +255,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func refreshUpdateBadge() {
         guard let button = statusItem?.button else { return }
         if pendingUpdate == nil { updateDot?.removeFromSuperview(); updateDot = nil; return }
+        // The dot takes the accent colour of the first dock's theme, so it belongs to the look you picked.
+        let accent = Store.shared.config.docks.first?.theme.accent ?? Theme().accent
+        let dotColor = NSColor(srgbRed: accent.r, green: accent.g, blue: accent.b, alpha: 1)
         if updateDot == nil {
             let dot = NSView(frame: NSRect(x: 0, y: 0, width: 8, height: 8))
             dot.wantsLayer = true
-            dot.layer?.backgroundColor = NSColor.systemRed.cgColor
             dot.layer?.cornerRadius = 4
             dot.layer?.borderWidth = 1
             dot.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
             button.addSubview(dot)
             updateDot = dot
         }
+        updateDot?.layer?.backgroundColor = dotColor.cgColor
         let b = button.bounds
         updateDot?.frame = NSRect(x: b.maxX - 12, y: button.isFlipped ? 2 : b.height - 10, width: 8, height: 8)
         button.toolTip = "A DockDock update is ready"

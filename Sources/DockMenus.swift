@@ -1,4 +1,5 @@
 import AppKit
+import os
 import ApplicationServices
 
 /// Right-click menus on a dock open the way the macOS Dock's do: next to the item on the side away from the screen
@@ -24,6 +25,34 @@ enum DockMenuPlacement {
             top = min(max(top, b.minY + size.height + 4), b.maxY - 4)
         }
         return NSPoint(x: x.rounded(), y: top.rounded())
+    }
+
+    /// Once the menu's window exists, checks where it really landed and nudges it (and its glass backdrop) if the
+    /// size estimate behind `origin` was off, so the gap to the icon is `gap` whatever the menu's real height is.
+    /// Logged in category "menu" so a wrong placement shows up in `log show`.
+    static func settle(anchor: NSRect, edge: DockEdge, bounds: NSRect?, requested: NSPoint, estimated: NSSize) {
+        var tries = 0
+        let timer = Timer(timeInterval: 0.015, repeats: true) { t in
+            tries += 1
+            let menuWindows = NSApp.windows.filter { $0.isVisible && String(describing: type(of: $0)).contains("PopupMenuWindow") }
+            guard let main = menuWindows.max(by: { $0.frame.height < $1.frame.height }) ?? menuWindows.first else {
+                if tries > 20 { t.invalidate() }
+                return
+            }
+            t.invalidate()
+            let f = main.frame
+            let want = origin(anchor: anchor, size: f.size, edge: edge, bounds: bounds)
+            let dx = want.x - f.minX, dy = (want.y - f.size.height) - f.minY
+            Logger(subsystem: "app.dockdock.mac", category: "menu").info("menu requested \(NSStringFromPoint(requested)) estimated \(NSStringFromSize(estimated)) actual \(NSStringFromRect(f)) delta \(dx),\(dy)")
+            guard abs(dx) > 3 || abs(dy) > 3, abs(dx) < 400, abs(dy) < 400 else { return }
+            for w in NSApp.windows where w.isVisible {
+                let n = String(describing: type(of: w))
+                if n.contains("PopupMenuWindow") || n.contains("GlassEffectWindow") {
+                    w.setFrameOrigin(NSPoint(x: w.frame.minX + dx, y: w.frame.minY + dy))
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// The menu's size without its Option-key alternates: they only show in place of another item while ⌥ is held,

@@ -677,7 +677,17 @@ final class DockController: NSObject {
         // No magnification while editing on screen, so the remove badges hold still under the pointer.
         let inBand = active && bandRect().contains(mouse) && state.draggingID == nil && !state.moving && !jiggling
         if inBand { magX = mainAxisPosition(mouse) }
-        let target: CGFloat = inBand ? 1 : 0
+        // Over an item that doesn't magnify (a widget) the wave eases away instead of leaving the widget flat
+        // in the middle of a wave.
+        var overPlain = false
+        if inBand, !state.entries.isEmpty {
+            var probe = MagState(); probe.x = magX; probe.amount = 1; probe.inBand = true
+            if let i = computeLayout(entries: state.entries, g: state.geo, mag: probe).hoveredIndex, i < state.entries.count {
+                let e = state.entries[i]
+                if case .pinned(let item) = e.kind, item.kind == .widget, !e.magnifies { overPlain = true }
+            }
+        }
+        let target: CGFloat = inBand && !overPlain ? 1 : 0
         // Smoothing rate: 18/s by default, scaled by the dock's animation speed.
         let k = 1 - exp(-dt * 18 * min(4, max(0.1, d.hoverSpeed)))
         magAmount += (target - magAmount) * k
@@ -751,6 +761,14 @@ final class DockController: NSObject {
         magAmount = 0
         state.mag = MagState()
         state.menuOpen = true
+        // The menu follows the dock's look: a theme that fixes its text to light or dark gets a menu to match.
+        switch dock.theme.text {
+        case .auto: break
+        case .light: menu.appearance = NSAppearance(named: .aqua)
+        case .dark: menu.appearance = NSAppearance(named: .darkAqua)
+        }
+        DockMenuPlacement.settle(anchor: anchor, edge: dock.edge, bounds: bounds, requested: origin,
+                                 estimated: DockMenuPlacement.visibleSize(menu))
         menu.popUp(positioning: nil, at: origin, in: nil)
         state.menuOpen = false
         return true
