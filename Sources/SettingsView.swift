@@ -84,6 +84,16 @@ final class LoginModel: ObservableObject {
     static let shared = LoginModel()
     @Published var enabled = SMAppService.mainApp.status == .enabled
     @Published var error: String?
+
+    func refresh() { enabled = SMAppService.mainApp.status == .enabled }
+
+    func set(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        refresh()
+    }
 }
 
 private extension Store {
@@ -1205,19 +1215,13 @@ struct ContentOptionsCard: View {
 struct GeneralPage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var login = LoginModel.shared
-    @ObservedObject var badges = BadgeMonitor.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            SetupCard()
             Card(title: "System") {
                 Row(title: "Open DockDock at login", subtitle: login.error) {
-                    Toggle("", isOn: Binding(get: { login.enabled }, set: { on in
-                        do {
-                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                            login.error = nil
-                        } catch { login.error = error.localizedDescription }
-                        login.enabled = SMAppService.mainApp.status == .enabled
-                    })).labelsHidden().toggleStyle(.switch)
+                    Toggle("", isOn: Binding(get: { login.enabled }, set: { login.set($0) })).labelsHidden().toggleStyle(.switch)
                 }
                 Row(title: "Show icon in the menu bar", subtitle: "Widgets, themes, profiles and settings. Without the icon: right-click the Dock", last: true) {
                     Toggle("", isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
@@ -1301,16 +1305,6 @@ struct GeneralPage: View {
             }
             .padding(.horizontal, 4)
             .padding(.top, -12)
-            Card(title: "Permissions") {
-                Row(title: "Accessibility access",
-                    subtitle: badges.trusted ? "Granted" : "Needed for badges, window previews and keeping windows clear of the Dock", last: true) {
-                    if badges.trusted {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
-                    } else {
-                        Button("Grant Access…") { badges.requestAccess() }
-                    }
-                }
-            }
         }
     }
 }

@@ -13,6 +13,7 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 - **Hide when a window covers it.** A new choice under **Settings → Dock → When the Dock is shown**, next to Always visible and Auto-hide. The dock stays up until an ordinary window reaches it, slides away like an auto-hidden dock, and comes back 0.3 s after the window has moved off. Resting the pointer at the screen edge still shows it. The window list is only read (4 times a second) while a dock uses this mode.
 
 - **Folders are stacks.** A folder in the dock opens as a fan (icons rising from the tile, bottom dock only), a grid or a compact list, or Automatic: a fan for a few items, a grid for many. Sort by Name, Date Added, Date Modified, Date Created or Kind. Click an item to open it, ⌥ or ⌘-click to show it in Finder. Folders list at most 60 items, then "N more in Finder", and end with **Open in Finder**. Each folder keeps its own choices: right-click ▸ Options ▸ Display as / Sort by, or Settings ▸ Content.
+- **Get set up.** The first time DockDock starts, Settings opens on General with a short checklist: Accessibility, notifications for update alerts, open at login and hiding the macOS Dock. Each row shows whether it is on, what it unlocks and what still works without it, and has one button that opens the right place. The card stays at the top of General while anything is off and shrinks to "All set" when everything is on; it never pops up again by itself. It replaces the old Permissions card and the Accessibility prompt at launch.
 
 ## 2.3
 

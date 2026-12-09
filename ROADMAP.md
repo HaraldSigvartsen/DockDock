@@ -10,7 +10,7 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 - [x] **Preview buttons:** close and minimise on each window thumbnail; middle-click closes. M — agent `previews`
 - [x] **Hide when a window covers it** as a visibility mode (Intellihide), per dock. M — agent `intellihide`
 - [ ] **Idle budget in self-test:** measure wakeups and CPU with two docks idle; fail above the budget. M — agent `perf`
-- [ ] **First-run checklist:** what DockDock needs, one row each, with a button that opens the right pane. M — agent `onboarding`
+- [x] **First-run checklist:** what DockDock needs, one row each, with a button that opens the right pane. M — agent `onboarding`
 
 ## Next (2.5)
 

@@ -87,11 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if Store.shared.settings.replaceSystemDock { SystemDock.hide() }
-        if Store.shared.settings.showBadges, !BadgeMonitor.shared.trusted,
-           !UserDefaults.standard.bool(forKey: "askedAccessibility") {
-            UserDefaults.standard.set(true, forKey: "askedAccessibility")
-            BadgeMonitor.shared.requestAccess()
-        }
+        // First launch after install: the "Get set up" card on General, in a normal window, instead of a system prompt.
+        if FirstRun.consume() { DispatchQueue.main.async { self.openSettings(page: .general) } }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

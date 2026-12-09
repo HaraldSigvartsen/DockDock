@@ -341,9 +341,7 @@ final class BadgeMonitor: ObservableObject {
     func requestAccess() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(opts)
-        if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        if !trusted { SetupLinks.open(SetupLinks.accessibility) }
     }
 
     private func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
