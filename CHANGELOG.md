@@ -3,6 +3,12 @@
 Each release's section is used as its GitHub release notes and in the update alert, so the first lines should be
 the ones people read. `Tools/release.sh` takes the section for the version in `Resources/Info.plist`.
 
+## 2.3
+
+- **Update notifications.** When a new version is out, DockDock shows a notification with an **Install and Relaunch** button, once per version. Click the notification for the release notes. The menu bar icon gets a red dot, and the menu starts with **Update to DockDock …**, until you've updated. Without notification permission you get the alert instead.
+
+Upgrading from 2.2: DockDock offers the update itself. If you'd rather do it by hand: **Settings → About DockDock → Check Now**, or `brew upgrade --cask dockdock`.
+
 ## 2.2
 
 - **DockDock updates itself.** It checks GitHub once a day and offers new versions: Install and Relaunch, Later or Skip This Version. An update is only installed when its checksum matches and it's signed with the same certificate as the copy you're running, so your permissions stay. Check by hand under **Settings → About DockDock** or from the menu bar icon.
