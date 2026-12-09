@@ -371,6 +371,13 @@ enum SelfTest {
             check(visible.height < withAlt.height && altMenu.items.count == 2 && altMenu.items[1] === alt
                   && DockMenuWindows.title(String(repeating: "x", count: 80), minimized: true).count == 2 + 58,
                   "menu placement measures without ⌥ alternates and puts them back; long window titles are shortened")
+            // Feature checks live in their own files (SelfTestStacks.swift and so on).
+            SelfTestStacks.run(check)
+            SelfTestKeyboard.run(check)
+            SelfTestPreviews.run(check)
+            SelfTestIntellihide.run(check)
+            SelfTestPerf.run(check)
+            SelfTestOnboarding.run(check)
             // Updates: version order, and only the release's own zip on github.com is accepted.
             check(Updater.isNewer("2.10", than: "2.9") && Updater.isNewer("2.1.1", than: "2.1") && !Updater.isNewer("2.1", than: "2.1.0")
                   && !Updater.isNewer("2.0", than: "2.1") && Updater.isNewer("3", than: "2.99"),
