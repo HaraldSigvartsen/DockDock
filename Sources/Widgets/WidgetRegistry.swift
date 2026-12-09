@@ -61,7 +61,7 @@ enum WidgetRegistry {
         WidgetSpec(raw: "snippets", title: "Snippets", symbol: "text.quote", category: "Productivity", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "qrCode", title: "QR Code", symbol: "qrcode", category: "Files & Content", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "speedTest", title: "Internet Speed", symbol: "gauge.with.dots.needle.67percent", category: "Mac", widthFactor: SpeedTestWidget.widthFactor),
-    ]
+    ] + NewWidgets.specs   // NewWidgets*.swift
 
     private static let byRaw: [String: WidgetSpec] = Dictionary(uniqueKeysWithValues: specs.map { ($0.raw, $0) })
     static func spec(_ raw: String) -> WidgetSpec? { byRaw[raw] }
@@ -106,7 +106,7 @@ enum WidgetRegistry {
         case "snippets": SnippetsWidget(ctx: ctx)
         case "qrCode": QRCodeWidget(ctx: ctx)
         case "speedTest": SpeedTestWidget(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets.view(raw, ctx: ctx)
         }
     }
 
@@ -145,12 +145,12 @@ enum WidgetRegistry {
         case "calculator": CalculatorWidgetMenu(ctx: ctx)
         case "snippets": SnippetsWidgetMenu(ctx: ctx)
         case "speedTest": SpeedTestWidgetMenu(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets.menu(raw, ctx: ctx)
         }
     }
 
     private static let noMenu: Set<String> = ["flipClock", "emoji", "converter", "uptime", "qrCode"]
-    static func hasMenu(_ raw: String) -> Bool { has(raw) && !noMenu.contains(raw) }
+    static func hasMenu(_ raw: String) -> Bool { has(raw) && !noMenu.contains(raw) && !NewWidgets.noMenu.contains(raw) }
 
     /// Widgets that start their own drag (dragging a file out) and so can't be reordered by dragging.
     static func ownsDrag(_ raw: String) -> Bool { raw == "recentFile" }
@@ -178,7 +178,7 @@ enum WidgetRegistry {
         case "calculator": CalculatorWidgetPopover(ctx: ctx)
         case "snippets": SnippetsWidgetPopover(ctx: ctx)
         case "qrCode": QRCodeWidgetPopover(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets.popover(raw, ctx: ctx)
         }
     }
 
@@ -193,7 +193,7 @@ enum WidgetRegistry {
         case "snippets": EWSnippetsModel.shared.forget(id)
         case "calculator": EWCalcModel.shared.input[id] = nil
         case "qrCode": EWQRModel.shared.text[id] = nil
-        default: break
+        default: NewWidgets.didRemove(raw, id: id)
         }
     }
 }

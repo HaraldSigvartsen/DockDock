@@ -18,6 +18,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case outlook, aiAgents, askAI
     case monthCalendar, timeZones, sunTimes, todo, quoteOfDay, cryptoTicker, shortcuts, uptime, btBatteries
     case micMute, soundDevices, showDesktop, eject, inputSource, calculator, snippets, qrCode, speedTest
+    // Widgets in NewWidgets*.swift (registered in NewWidgets.swift)
+    case batteryHealth, cpuCores, memory, thermal, volumes
     var id: String { rawValue }
 
     /// Registry entry for add-on widgets (nil for the built-in ones).

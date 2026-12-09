@@ -1,0 +1,85 @@
+# Widget candidates
+
+What DockDock has, what macOS ships and what CoolDock lists, with what each one needs. Written 9 Dec 2026.
+
+**Sources and how far to trust them.** The macOS list is what Apple's own apps offer as desktop and Notification
+Center widgets (Apple marketing pages confirm Clock, Calendar, Reminders and Weather on the Tahoe desktop; the rest is
+from using the system, so treat it as "as far as we know"). CoolDock is a paid second dock; third-party listings
+([AlternativeTo](https://alternativeto.net/software/cooldock/about/), [Gappsy](https://www.gappsy.com/tools/cooldock/),
+[Toolradar](https://toolradar.com/tools/cooldock)) say 160+ widgets in about 20 categories (music, to-dos, reminders,
+calendar, weather, clocks, timers, CPU/RAM/battery/storage/network stats, search, screenshots, files, bookmarks, quick
+toggles, clipboard, AirDrop, a file shelf) plus service tiles (GitHub, Shopify, Linear, analytics). There is no official
+full list, so the "CoolDock" column is a best guess.
+
+**Rules for new widgets** (from [AUTOPILOT.md](AUTOPILOT.md)): optional permissions only, a clear "needs permission"
+state instead of failing, no timers or polling while the widget isn't on screen, no network calls (so no public-IP,
+stock or sports widgets until Harald decides otherwise). Pure logic gets a check in `Sources/SelfTestWidgets.swift`.
+
+Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **building** (this branch), **later**,
+**skip** (with the reason).
+
+## Widgets DockDock already had
+
+| Widget | Source | Permission |
+| --- | --- | --- |
+| Clock, Analog Clock, Flip Clock, World Clock, Time Zones, Date, Month Calendar, Sun Times | macOS + CoolDock | none |
+| Next Meeting, Outlook (meetings) | macOS (Calendar) + CoolDock | Calendars |
+| Weather | macOS + CoolDock | network (city lookup) |
+| Timer, Countdown, Progress, Pomodoro, Stopwatch, Drink Water | CoolDock + ours | none |
+| Reminders | macOS + CoolDock | Reminders |
+| To-Do List, Note, Snippets, Bookmarks, Shortcuts, Calculator, Quote of the Day | macOS (Notes, Shortcuts) + CoolDock | none |
+| Crypto Ticker, Internet Speed | CoolDock | network, started by the user for speed |
+| Volume, Mic Mute, Sound Devices, Keyboard Layout, Dark Mode, Keep Awake, Show Desktop, Eject, Quick Actions | CoolDock | Automation for some |
+| Now Playing | macOS (Music) + CoolDock | Automation |
+| Battery, CPU & RAM, Storage, Network, Uptime, Bluetooth Batteries | macOS (Batteries) + CoolDock | none |
+| Color Picker, Screenshot, Clipboard (25-item history), Trash, File Shelf, Recent File, Emoji, Converter, QR Code | CoolDock + ours | none |
+| AI Agents, Ask AI | ours | none |
+
+## Candidates
+
+| Widget | Source | Needs permission? | Effort | Status |
+| --- | --- | --- | --- | --- |
+| Battery Health (health %, cycles, temperature) | ours | no | S | have (`batteryHealth`) |
+| CPU Cores (per-core load) | CoolDock-style | no | S | have (`cpuCores`) |
+| Memory (pressure, app/wired/compressed, swap) | CoolDock-style | no | S | have (`memory`) |
+| Thermal State and Low Power Mode | ours | no | S | have (`thermal`) |
+| Volumes (free space per disk) | ours | no | S | have (`volumes`) |
+| Wi-Fi (signal, rate, name) | CoolDock-style | name needs Location, degrades | M | building |
+| VPN state and toggle | ours | no | S | building |
+| Local IP (click to copy) | ours | no | S | building |
+| Top Processes | ours | no | S | building |
+| About This Mac (chip, RAM, macOS, serial) | ours | no | S | building |
+| Time Machine (last backup, Back Up Now) | ours | no | S | building |
+| Sleep & Screen Saver actions | ours | no | S | building |
+| Hidden Files toggle | CoolDock-style | no | S | building |
+| Desktop Icons toggle | ours | no | S | building |
+| Dice & Coin (2d6+3 notation) | ours | no | S | building |
+| Generators (UUID, password, lorem ipsum) | ours | no | S | building |
+| Text Tools (plain text, case, trim on the clipboard) | ours | no | S | building |
+| Week Number (week, day of year, quarter) | ours | no | S | building |
+| Moon Phase | ours | no | S | building |
+| Mac Tips (keyboard shortcuts, one a day) | macOS (Tips) | no | S | building |
+| Counter (tap to count, resets daily) | ours | no | S | building |
+| Eye Break (20-20-20 reminder) | ours | no | M | building |
+| Focus (current Focus, open settings) | macOS (Focus) | Full Disk Access to read the state | M | building |
+| CPU temperature and fan speed | CoolDock | would need private SMC/HID sensors | L | skip: no public API, see Thermal State |
+| Display brightness | CoolDock | no public API on Apple Silicon | M | skip |
+| Public IP | CoolDock-style | network | S | skip: no network calls (AUTOPILOT) |
+| Stocks | macOS | network | M | later, needs the network decision |
+| Sports, News | macOS | network | M | later, same |
+| Screen Time | macOS | no public API | L | skip |
+| Podcasts, Photos (memories) | macOS | Automation / Photos | M | later |
+| Home, Find My | macOS | HomeKit / private | L | skip |
+| Maps / Transit | macOS | network, Location | L | skip |
+| Freeform | macOS | no API | L | skip |
+| Tips | macOS | no | S | building (Mac Tips) |
+| Shortcuts | macOS | no | S | have |
+| Weather radar | VISION.md | network | M | later |
+| Music queue | VISION.md | Automation | M | later |
+| Calendar next event | macOS | Calendars | S | have (Next Meeting) |
+| World clocks, several zones | macOS (Clock) | no | S | have (Time Zones, World Clock) |
+| Clipboard history | CoolDock | no | S | have (25 items; a dedicated Text Tools widget adds transforms) |
+| Empty Trash with count | CoolDock-style | Automation | S | later (the Trash widget empties it; the count needs Full Disk Access) |
+| Screen recording shortcut | CoolDock | would prompt for Screen Recording | S | skip: the Screenshot widget opens the capture toolbar |
+| Business tiles (GitHub, Shopify, Linear, analytics) | CoolDock | accounts, network | L | skip |
+| Scripted widgets (manifest + script) | VISION.md | none | L | later (3.0) |

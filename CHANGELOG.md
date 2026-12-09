@@ -18,6 +18,8 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 - **Keyboard access.** <kbd>⌃⌥D</kbd> puts the keyboard on the Dock under the pointer, like <kbd>⌃Fn A</kbd> on the macOS Dock: ← → move a ring along the icons (↑ ↓ on a side Dock) and magnify the one it is on, Return or Space opens it, ↑ opens its menu (↓ on a top Dock), typing a name jumps to it, Esc or a click elsewhere leaves. An auto-hidden Dock stays out while you use it. Turn it off or record another shortcut under **Settings → Shortcuts**.
 
+- **More widgets, no permissions needed.** Battery Health (health, cycles), CPU Cores (load per core), Memory (pressure and breakdown), Thermal State (with Low Power Mode) and Volumes (free space per disk). They only measure while they're on screen. The full list of what macOS and CoolDock offer, and what we have, is in `docs/WIDGETS.md`.
+
 ## 2.3
 
 - **Update notifications.** When a new version is out, DockDock shows a notification with an **Install and Relaunch** button, once per version. Click the notification for the release notes. The menu bar icon gets a red dot, and the menu starts with **Update to DockDock …**, until you've updated. Without notification permission you get the alert instead.
