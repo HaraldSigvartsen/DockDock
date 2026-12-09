@@ -218,6 +218,7 @@ struct DockRootView: View {
         .themeScheme(s.theme)
         .tint(s.theme.accent.color)
         .appLocaleEnvironment()
+        .environment(\.dockVisible, state.visible)
     }
 
     /// Jiggle mode's toolbar: centred above the bar (below it in a top dock); beside the top end of a vertical dock.

@@ -27,7 +27,7 @@ final class NowPlayingModel: ObservableObject {
 
     @Published private(set) var track: Track?
     @Published private(set) var artwork: NSImage?
-    private var timer: Timer?
+    private var timer: PresenceTimer?   // only while a dock is showing; hidden docks have nobody to tell
     private var inFlight = false
     private var artworkKey: String?
     /// Scripting runs off the main thread so a slow player never stalls the dock animation.
@@ -36,9 +36,7 @@ final class NowPlayingModel: ObservableObject {
     private static let sep = "\u{1F}"
 
     private init() {
-        let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.poll() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: 1.5) { [weak self] in self?.poll() }
         DispatchQueue.main.async { self.poll() }
     }
 

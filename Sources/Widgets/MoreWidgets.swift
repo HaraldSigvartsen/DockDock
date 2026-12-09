@@ -95,7 +95,7 @@ struct MonthCalendarWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 60)) { tl in content(tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 60)) { tl in content(tl.date) }
             } else {
                 content(Date())
             }
@@ -512,7 +512,7 @@ struct UptimeWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 30)) { tl in content(tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 30)) { tl in content(tl.date) }
             } else {
                 content(Date())
             }
@@ -675,7 +675,7 @@ struct QuoteOfDayWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 600)) { _ in content }
+                VisibleTimeline(.periodic(from: .now, by: 600)) { _ in content }
             } else {
                 content
             }
@@ -785,7 +785,7 @@ struct TimeZonesWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 10)) { tl in content(tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 10)) { tl in content(tl.date) }
             } else {
                 content(Date())
             }
@@ -1018,7 +1018,7 @@ struct SunTimesWidget: View {
         let place: MWSunPlace? = ctx.interactive ? model.place(city) : Self.sampleOslo
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 60)) { tl in content(place, tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 60)) { tl in content(place, tl.date) }
             } else {
                 content(place, Date())
             }

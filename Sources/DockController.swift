@@ -244,11 +244,18 @@ final class DockController: NSObject {
     private var cancellables = Set<AnyCancellable>()
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var scrollMonitor: Any?
+    private var pointerMonitors: [Any] = []
     private var displayLink: CADisplayLink?
+    /// Idle stays idle: the frame loop sleeps once nothing has moved for a moment and wakes on a pointer event or a
+    /// change of state (see `wake`). `quietSince` is when the current stretch without changes began.
+    private var quietSince: CFTimeInterval?
+    private var lastMouse = NSPoint(x: -1, y: -1)
+    private var lastButtons = 0
+    private var slowed = false
     private var lastFrame = CACurrentMediaTime()
     private var pendingSince: Date?
     private var pendingTarget: Bool?
-    var hotkeyOverride = false
+    var hotkeyOverride = false { didSet { wake() } }
     private var scrollAccum: CGFloat = 0
     private var lastScrollSwitch = Date.distantPast
     private var currentScreen: NSScreen?
@@ -284,12 +291,32 @@ final class DockController: NSObject {
         let wnc = NSWorkspace.shared.notificationCenter
         observers.append((wnc, wnc.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
                                                 object: nil, queue: .main) { [weak self] _ in
-            guard let self, !self.offScreen else { return }
+            guard let self else { return }
+            self.wake()
+            guard !self.offScreen else { return }
             self.panel.orderFrontRegardless()
         }))
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             self?.handleScroll(e) ?? e
         }
+        // The frame loop sleeps when idle; anything that can make the dock move wakes it. Pointer events outside our
+        // windows arrive through the global monitor (no permission needed for mouse events), inside through the local one.
+        let pointerEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                                                    .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                                                    .otherMouseDown, .otherMouseUp, .scrollWheel]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: pointerEvents, handler: { [weak self] _ in self?.wake() }) {
+            pointerMonitors.append(m)
+        }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: pointerEvents, handler: { [weak self] e in self?.wake(); return e }) {
+            pointerMonitors.append(m)
+        }
+        // Any published change of the dock's own state (visible, hovering, menu, popover …) needs a frame to react to.
+        state.objectWillChange.sink { [weak self] _ in self?.wake() }.store(in: &cancellables)
+        state.$visible.sink { [weak self] v in if let self { DockPresence.set(self.dockID, visible: v) } }.store(in: &cancellables)
+        JiggleMode.shared.objectWillChange.sink { [weak self] _ in self?.wake() }.store(in: &cancellables)
+        observers.append((nc, nc.addObserver(forName: FullScreenWatch.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.wake()
+        }))
 
         relayout()
         state.visible = dock.effectiveVisibility.startsVisible
@@ -309,11 +336,14 @@ final class DockController: NSObject {
         if KeyboardAccess.shared.controller === self { KeyboardAccess.shared.end(restoreFocus: false) }
         displayLink?.invalidate()
         displayLink = nil
+        DockPresence.set(dockID, visible: false)
         cancellables.removeAll()
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
         if let m = scrollMonitor { NSEvent.removeMonitor(m) }
         scrollMonitor = nil
+        for m in pointerMonitors { NSEvent.removeMonitor(m) }
+        pointerMonitors.removeAll()
         panel.orderOut(nil)
         panel.contentView = nil
         panel.close()
@@ -331,6 +361,7 @@ final class DockController: NSObject {
 
     func relayout() {
         defer { WindowClearance.shared.docksChanged() }
+        wake()
         let d = dock
         let store = Store.shared
         let target = d.screenMode == .pointer ? (currentScreen ?? Displays.screen(for: d)) : Displays.screen(for: d)
@@ -618,13 +649,38 @@ final class DockController: NSObject {
 
     // MARK: Frame step
 
+    /// Starts the frame loop again (or keeps it going) after something that can make the dock move.
+    func wake() {
+        quietSince = nil
+        guard let link = displayLink else { return }
+        if link.isPaused || slowed {
+            lastFrame = CACurrentMediaTime() - 1.0 / 60
+            if slowed { link.preferredFrameRateRange = .default; slowed = false }
+            link.isPaused = false
+        }
+    }
+
+    /// Nothing moved for a moment: stop the frame loop. Intellihide docks watch other apps' windows, which sends no
+    /// events, so theirs slows to 4 Hz instead of stopping.
+    private func rest() {
+        guard let link = displayLink else { return }
+        if dock.effectiveVisibility == .intellihide {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 4, preferred: 4)
+            slowed = true
+        } else {
+            link.isPaused = true
+        }
+    }
+
     @objc private func step(_ link: CADisplayLink) {
+        SelfTestPerf.frameTicks &+= 1
         let now = CACurrentMediaTime()
         let dt = min(0.05, max(0.001, now - lastFrame))
         lastFrame = now
-        guard !offScreen else { return }
+        // Hidden because its display is gone: relayout wakes the loop when the display comes back.
+        guard !offScreen else { link.isPaused = true; return }
         // A right-click menu is open: keep the dock as it is, visible and magnified, until the menu closes.
-        if state.menuOpen { return }
+        if state.menuOpen { link.isPaused = true; return }
 
         let d = dock
         let s = settings
@@ -733,6 +789,16 @@ final class DockController: NSObject {
         m.amount = (magAmount * 500).rounded() / 500
         m.inBand = inBand
         if m != state.mag { state.mag = m }
+
+        // Idle stays idle: after a quiet stretch (pointer still and away from the dock, nothing pending, the wave at
+        // rest) stop the frame loop. Pointer events and state changes wake it again.
+        let quiet = mouse == lastMouse && buttons == 0 && lastButtons == 0 && !active && !busy && pendingTarget == nil
+            && magAmount == target && Date() >= peekUntil && !(edgeSince != nil && !state.visible)
+        lastMouse = mouse
+        lastButtons = buttons
+        if !quiet { quietSince = nil } else if let since = quietSince {
+            if now - since > 0.3, !link.isPaused, !slowed { rest() }
+        } else { quietSince = now }
     }
 
     // MARK: Actions
@@ -752,6 +818,7 @@ final class DockController: NSObject {
         if settings.peekOnBadge, dock.effectiveVisibility.hidesAtEdge, !state.visible,
            !FullScreenWatch.shared.covers(currentScreen) {
             peekUntil = Date().addingTimeInterval(3)
+            wake()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             for p in hits { self.state.bounce(path: p, times: 3) }

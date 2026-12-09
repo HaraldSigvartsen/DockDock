@@ -25,7 +25,7 @@ struct FlipClockWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                TimelineView(.everyMinute) { tl in cards(tl.date) }
+                VisibleTimeline(.everyMinute) { tl in cards(tl.date) }
             } else {
                 cards(Date())
             }
@@ -322,7 +322,7 @@ struct TimerWidget: View {
             : TimerWidgetModel.Entry(duration: 5 * 60, remaining: 5 * 60, endDate: now.addingTimeInterval(3 * 60 + 24))
         Group {
             if ctx.interactive && e.flashing(at: now) {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: false)) { tl in
+                VisibleTimeline(.animation(minimumInterval: 1.0 / 30, paused: false)) { tl in
                     face(e, now: tl.date, pulse: (sin(tl.date.timeIntervalSinceReferenceDate * .pi * 3) + 1) / 2)
                 }
             } else {
@@ -475,7 +475,7 @@ struct ProgressWidget: View {
         let period = ProgressPeriod.of(ctx)
         Group {
             if ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 30)) { tl in content(period, tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 30)) { tl in content(period, tl.date) }
             } else {
                 content(period, Date())
             }
@@ -654,7 +654,7 @@ struct CountdownWidget: View {
         let target = CountdownSupport.parseISO(ctx.config["date"])
         Group {
             if let target, ctx.interactive {
-                TimelineView(.periodic(from: .now, by: 60)) { tl in counter(target, title: ctx.config["title"], now: tl.date) }
+                VisibleTimeline(.periodic(from: .now, by: 60)) { tl in counter(target, title: ctx.config["title"], now: tl.date) }
             } else if let target {
                 counter(target, title: ctx.config["title"], now: Date())
             } else if !ctx.interactive {

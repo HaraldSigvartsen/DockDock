@@ -107,19 +107,35 @@ final class WindowClearance {
             self?.watch(app)
             if let app { self?.checkWindows(of: app.processIdentifier) }
         })
-        // Accessibility can be granted while DockDock runs: start watching as soon as it is.
+        // Accessibility can be granted while DockDock runs: start watching as soon as it is. macOS announces changes
+        // to the list; while it is still off, a slow poll covers a missed announcement. Once on, nothing polls.
         wasTrusted = AXIsProcessTrusted()
-        let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let trusted = AXIsProcessTrusted()
-            if trusted && !self.wasTrusted { self.observedPID = 0; self.watchFrontmost(); self.scheduleSweep() }
-            self.wasTrusted = trusted
-        }
-        RunLoop.main.add(t, forMode: .common)
-        trustTimer = t
+        tokens.append(DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            // The announcement comes slightly before the permission reads as granted.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.checkTrust() }
+        })
+        armTrustPoll()
         docksChanged()
         watchFrontmost()
         scheduleSweep()
+    }
+
+    private func checkTrust() {
+        let trusted = AXIsProcessTrusted()
+        if trusted && !wasTrusted { observedPID = 0; watchFrontmost(); scheduleSweep() }
+        wasTrusted = trusted
+        armTrustPoll()
+    }
+
+    /// Polls every 10 s while Accessibility is off, and not at all once it is on.
+    private func armTrustPoll() {
+        if wasTrusted { trustTimer?.invalidate(); trustTimer = nil; return }
+        guard trustTimer == nil else { return }
+        let t = Timer(timeInterval: 10, repeats: true) { [weak self] _ in self?.checkTrust() }
+        t.tolerance = 2
+        RunLoop.main.add(t, forMode: .common)
+        trustTimer = t
     }
 
     /// Called after a dock lays itself out: recomputes where windows stop and fixes windows already in the way.

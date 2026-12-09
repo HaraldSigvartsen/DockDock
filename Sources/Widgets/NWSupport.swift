@@ -71,7 +71,7 @@ enum NW {
 /// Reference-counted start/stop so a shared sampler only runs while an interactive widget is on screen.
 final class NWSampler {
     private var users = 0
-    private var timer: Timer?
+    private var timer: PresenceTimer?   // runs only while a dock is showing
     private let interval: TimeInterval
     private let tick: () -> Void
     private let onStop: () -> Void
@@ -88,17 +88,14 @@ final class NWSampler {
         users += 1
         guard users == 1 else { return }
         tick()
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
-        t.tolerance = interval * 0.2
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: interval, tolerance: interval * 0.2) { [weak self] in self?.tick() }
     }
 
     func release() {
         guard users > 0 else { return }
         users -= 1
         guard users == 0 else { return }
-        timer?.invalidate()
+        timer?.stop()
         timer = nil
         onStop()
     }

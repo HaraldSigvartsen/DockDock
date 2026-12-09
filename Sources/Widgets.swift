@@ -327,7 +327,7 @@ struct ClockWidget: View {
     let size: CGFloat
     let tiles: Bool
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
             VStack(spacing: 0) {
                 Text(ctx.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
                     .font(.system(size: size * 0.36, weight: .semibold, design: .rounded))
@@ -348,7 +348,7 @@ struct AnalogClockWidget: View {
     let size: CGFloat
     let accent: Color
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
             Canvas { c, sz in
                 let r = min(sz.width, sz.height) / 2
                 let ctr = CGPoint(x: sz.width / 2, y: sz.height / 2)
@@ -394,7 +394,7 @@ struct WorldClockWidget: View {
     ]
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
             VStack(spacing: 0) {
                 Text(time(ctx.date))
                     .font(.system(size: size * 0.34, weight: .semibold, design: .rounded))
@@ -422,7 +422,7 @@ struct WorldClockWidget: View {
 struct DateWidget: View {
     let size: CGFloat
     var body: some View {
-        TimelineView(.everyMinute) { ctx in
+        VisibleTimeline(.everyMinute) { ctx in
             VStack(spacing: 0) {
                 Text(ctx.date, format: .dateTime.weekday(.abbreviated))
                     .textCase(.uppercase)
@@ -514,7 +514,7 @@ struct NextEventWidget: View {
     @ObservedObject var cal = CalendarModel.shared
 
     var body: some View {
-        TimelineView(.everyMinute) { ctx in
+        VisibleTimeline(.everyMinute) { ctx in
             HStack(spacing: size * 0.12) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(cal.next.map { Color(nsColor: $0.calendar.color) } ?? accent)
@@ -789,7 +789,7 @@ struct StopwatchWidget: View {
     @ObservedObject var sw = StopwatchModel.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: sw.running ? 0.1 : 60)) { ctx in
+        VisibleTimeline(.periodic(from: .now, by: sw.running ? 0.1 : 60)) { ctx in
             let t = sw.elapsed(at: ctx.date)
             VStack(spacing: 1) {
                 Image(systemName: sw.running ? "stopwatch.fill" : "stopwatch")
@@ -866,13 +866,11 @@ final class VolumeModel: ObservableObject {
     static let shared = VolumeModel()
     @Published var volume: Double = 0.5
     @Published var muted = false
-    private var timer: Timer?
+    private var timer: PresenceTimer?   // an AppleScript call every 2 s: only while a dock is showing
 
     private init() {
         read()
-        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.read() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: 2) { [weak self] in self?.read() }
     }
 
     func read() {

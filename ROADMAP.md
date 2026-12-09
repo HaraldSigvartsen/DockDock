@@ -9,7 +9,9 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 - [x] **Keyboard access:** ⌃Fn A focuses the dock, arrows move, Return opens, ↑ opens the menu, type to select, Esc leaves. L — agent `keyboard`
 - [x] **Preview buttons:** close and minimise on each window thumbnail; middle-click closes. M — agent `previews`
 - [x] **Hide when a window covers it** as a visibility mode (Intellihide), per dock. M — agent `intellihide`
-- [ ] **Idle budget in self-test:** measure wakeups and CPU with two docks idle; fail above the budget. M — agent `perf`
+- [x] **Idle budget in self-test:** measure wakeups and CPU with two docks idle; fail above the budget. M — agent `perf`
+  - Measured (two docks, pointer away, before → after): frame loop 240 → 0 frames/s, main-thread wakeups 249 → 1/s, CPU about 3 % → 0.02 % of one core. With the default widgets showing: about 15 wakeups/s and 1 % (clock ticks 1 Hz; the Stats bars animate 0.5 s on every 2 s sample), reported but not enforced.
+  - Left alone because it would change what people see: the Stats widget's 0.5 s bar animation per sample (cheaper with a coarser sample or no animation); Clipboard polls every 0.8 s and Badges every 1.5 s even when hidden (history and peek-on-badge need them); Intellihide docks keep a 4 Hz frame loop (they watch other apps' windows, which send no events).
 - [x] **First-run checklist:** what DockDock needs, one row each, with a button that opens the right pane. M — agent `onboarding`
 
 ## Next (2.5)

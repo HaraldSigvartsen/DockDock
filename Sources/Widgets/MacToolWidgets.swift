@@ -84,7 +84,7 @@ fileprivate struct MacToolsPressStyle: ButtonStyle {
 /// Reference-counted start/stop so a shared sampler only runs while an interactive widget is on screen.
 fileprivate final class MacToolsSampler {
     private var users = 0
-    private var timer: Timer?
+    private var timer: PresenceTimer?   // runs only while a dock is showing
     private let interval: TimeInterval
     private let tick: () -> Void
     private let onStop: () -> Void
@@ -99,17 +99,14 @@ fileprivate final class MacToolsSampler {
         users += 1
         guard users == 1 else { return }
         tick()
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
-        t.tolerance = interval * 0.1
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: interval, tolerance: interval * 0.1) { [weak self] in self?.tick() }
     }
 
     func release() {
         guard users > 0 else { return }
         users -= 1
         guard users == 0 else { return }
-        timer?.invalidate()
+        timer?.stop()
         timer = nil
         onStop()
     }
@@ -508,7 +505,7 @@ struct KeepAwakeWidget: View {
         let shape = RoundedRectangle(cornerRadius: s * 0.24, style: .continuous)
         Group {
             if let end {
-                TimelineView(.periodic(from: .now, by: 1)) { tl in
+                VisibleTimeline(.periodic(from: .now, by: 1)) { tl in
                     face(on: on, label: KeepAwakeWidgetModel.remainingText(end.timeIntervalSince(tl.date)))
                 }
             } else {

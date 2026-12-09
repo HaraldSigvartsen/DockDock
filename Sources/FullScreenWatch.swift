@@ -23,6 +23,8 @@ private let fullScreenLog = Logger(subsystem: "app.dockdock.mac", category: "ful
 /// right after a Space or app switch.
 final class FullScreenWatch {
     static let shared = FullScreenWatch()
+    /// Posted when the set of full-screen displays changes, so docks asleep between pointer events look again.
+    static let didChange = Notification.Name("DockDock.fullScreenDidChange")
 
     /// Displays that show a full-screen window right now.
     private(set) var displays: Set<CGDirectDisplayID> = []
@@ -72,7 +74,9 @@ final class FullScreenWatch {
                     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
                     fullScreenLog.notice("full screen on displays \(found.sorted(), privacy: .public) (front: \(front, privacy: .public))")
                 }
+                let changed = found != self.displays
                 self.displays = found
+                if changed { NotificationCenter.default.post(name: Self.didChange, object: nil) }
             }
         }
     }

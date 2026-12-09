@@ -223,16 +223,14 @@ final class CWAudioModel: ObservableObject {
     @Published private(set) var output: AudioDeviceID = 0
     @Published private(set) var input: AudioDeviceID = 0
     @Published private(set) var micMuted = false
-    private var timer: Timer?
+    private var timer: PresenceTimer?
     private static let savedVolumeKey = "micMute.savedVolume"
 
     private init() {
         refresh()
         CWAudio.observe { [weak self] in self?.refresh() }
         // Mute can also change in System Settings or in a call app; a cheap read every 2 s keeps the tile honest.
-        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.readMute() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: 2) { [weak self] in self?.readMute() }
     }
 
     func refresh() {

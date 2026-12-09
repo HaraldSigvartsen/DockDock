@@ -332,7 +332,7 @@ fileprivate struct OutlookLiveTile: View {
 
     var body: some View {
         let path = OutlookApp.path
-        TimelineView(.everyMinute) { t in
+        VisibleTimeline(.everyMinute) { t in
             OutlookTileContent(ctx: ctx,
                                s: OutlookTileState(meeting: cal.next.map(OutlookWidgetMeeting.init(event:)),
                                                    calendarAuthorized: cal.authorized,
@@ -496,7 +496,7 @@ fileprivate struct OutlookAgendaLive: View {
     @ObservedObject var badges = BadgeMonitor.shared
 
     var body: some View {
-        TimelineView(.everyMinute) { t in
+        VisibleTimeline(.everyMinute) { t in
             OutlookAgendaContent(ctx: ctx, meetings: agenda.upcoming.filter { $0.end > t.date },
                                  authorized: cal.authorized, denied: OutlookApp.calendarDenied,
                                  unread: badges.badge(forPath: OutlookApp.path), now: t.date)

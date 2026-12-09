@@ -75,13 +75,19 @@ final class SystemMonitor: ObservableObject {
     @Published var trashFull = false
 
     private var lastTicks: (used: UInt64, total: UInt64)?
-    private var timer: Timer?
+    /// Every 2 s, and only while a dock is showing: the values only feed widgets, and a hidden dock's stats bars
+    /// would otherwise animate on every sample.
+    private var timer: PresenceTimer?
 
     private init() {
         update()
-        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.update() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = PresenceTimer(interval: 2) { [weak self] in self?.update() }
+    }
+
+    /// @Published announces every assignment, equal or not, and each announcement redraws every widget watching the
+    /// monitor (and animates the bars). Assign only what changed; CPU and RAM to the whole percent the widgets show.
+    private func set<T: Equatable>(_ path: ReferenceWritableKeyPath<SystemMonitor, T>, _ value: T) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
     }
 
     func update() {
@@ -104,7 +110,7 @@ final class SystemMonitor: ObservableObject {
         let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
         let used = user + sys + nice, total = used + idle
         if let last = lastTicks, total > last.total {
-            cpu = Double(used - last.used) / Double(total - last.total)
+            set(\.cpu, (Double(used - last.used) / Double(total - last.total) * 100).rounded() / 100)
         }
         lastTicks = (used, total)
     }
@@ -120,13 +126,13 @@ final class SystemMonitor: ObservableObject {
         guard r == KERN_SUCCESS else { return }
         let page = UInt64(getpagesize())
         let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
-        memory = min(1, Double(used) / Double(ProcessInfo.processInfo.physicalMemory))
+        set(\.memory, (min(1, Double(used) / Double(ProcessInfo.processInfo.physicalMemory)) * 100).rounded() / 100)
     }
 
     private func updateBattery() {
         guard let snap = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(snap)?.takeRetainedValue() as? [CFTypeRef] else {
-            batteryLevel = nil; return
+            set(\.batteryLevel, nil); return
         }
         var found = false
         for ps in list {
@@ -135,17 +141,17 @@ final class SystemMonitor: ObservableObject {
             found = true
             let cur = d[kIOPSCurrentCapacityKey] as? Int ?? 0
             let max = d[kIOPSMaxCapacityKey] as? Int ?? 100
-            batteryLevel = max > 0 ? Int((Double(cur) / Double(max) * 100).rounded()) : cur
-            charging = d[kIOPSIsChargingKey] as? Bool ?? false
-            onAC = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            set(\.batteryLevel, max > 0 ? Int((Double(cur) / Double(max) * 100).rounded()) : cur)
+            set(\.charging, d[kIOPSIsChargingKey] as? Bool ?? false)
+            set(\.onAC, (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue)
         }
-        if !found { batteryLevel = nil; onAC = true }
+        if !found { set(\.batteryLevel, nil); set(\.onAC, true) }
     }
 
     private func updateTrash() {
         let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
         if let items = try? FileManager.default.contentsOfDirectory(atPath: trash.path) {
-            trashFull = items.contains { $0 != ".DS_Store" && $0 != ".localized" }
+            set(\.trashFull, items.contains { $0 != ".DS_Store" && $0 != ".localized" })
         }
     }
 }
