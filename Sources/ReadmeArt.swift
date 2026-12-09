@@ -101,6 +101,15 @@ enum ReadmeArt {
             }
         }
         steps.append { MainActor.assumeIsolated { widgets(widgetShots, out) } }
+        // Window previews: the dock with a preview panel above Safari. A headless run has no Screen Recording, so
+        // the cards show the app icon, as they do for anyone who hasn't allowed it (the hint row is left out:
+        // ImageRenderer paints its button as a black box).
+        steps.append {
+            Store.shared.updateDock(demo.mainDock) {
+                $0.theme = Demo.theme("liquid"); $0.profileID = demo.themes.id; $0.showLabels = false
+            }
+        }
+        steps.append { MainActor.assumeIsolated { previews(app, demo, out) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: next)
     }
 
@@ -182,7 +191,7 @@ enum ReadmeArt {
             layers.append((st, c.panel.frame))
         }
         let view = ZStack(alignment: .topLeading) {
-            ReadmeWallpaper()
+            ReadmeWallpaper(dockGlow: CGPoint(x: 0.5, y: 0.96), dockGlowWidth: 0.62)
             ReadmeMenuBar(height: menuBar)
             // Title card in the middle of the desktop.
             VStack(spacing: 14) {
@@ -190,7 +199,7 @@ enum ReadmeArt {
                     .frame(width: 168, height: 168)
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
                 Text("DockDock").font(.system(size: 72, weight: .heavy, design: .rounded)).foregroundStyle(.white)
-                Text("Docks that work the way you do.")
+                Text("Your Dock, but yours.")
                     .font(.system(size: 24, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.78))
             }
             .frame(width: frame.width, height: frame.height * 0.78)
@@ -202,7 +211,52 @@ enum ReadmeArt {
         }
         .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         .clipped()
-        write(view, to: out.appendingPathComponent("hero.jpg"), width: 2000)
+        write(view, to: out.appendingPathComponent("hero.jpg"), width: 1600)
+    }
+
+    /// The dock with the window preview panel above Safari. Built from the real preview views.
+    @MainActor private static func previews(_ app: AppDelegate, _ demo: Demo, _ out: URL) {
+        guard let c = app.controllers[demo.mainDock] else { return }
+        c.relayout()
+        let st = c.state
+        st.visible = true
+        st.hovering = false
+        st.mag = MagState()
+        if let k = st.entries.firstIndex(where: { $0.pinnedItem?.path?.hasSuffix("/Safari.app") == true }) {
+            st.hovering = true
+            st.mag = MagState(x: center(of: k, st), amount: 1, inBand: true)
+        }
+        let icon = st.entries.firstIndex(where: { $0.pinnedItem?.path?.hasSuffix("/Safari.app") == true }).map { center(of: $0, st) } ?? 0
+
+        let model = WPModel()
+        model.appName = "Safari"
+        // A plain bitmap: an icon from NSWorkspace draws lazily, and ImageRenderer then paints a black box.
+        let raw = NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: "/Applications/Safari.app").resolvingSymlinksInPath().path)
+        var rect = NSRect(x: 0, y: 0, width: 128, height: 128)
+        model.appIcon = raw.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            .map { NSImage(cgImage: $0, size: NSSize(width: 64, height: 64)) } ?? raw
+        let titles = ["Apple", "Swift.org", "Wikipedia"]
+        model.windows = titles.enumerated().map { i, t in
+            WPWindow(id: "w\(i)", windowID: 0, title: t, minimized: i == 2, frame: CGRect(x: 0, y: 0, width: 1280, height: 800), ax: nil)
+        }
+        model.canCapture = false
+        model.canClose = true
+        model.hoveredID = "w1"
+        model.appeared = true
+        model.metrics = WPMetrics.fitting(count: 3, vertical: false, footer: false, available: 900)
+        let panelSize = model.metrics.windowSize
+
+        let size = c.panel.frame.size
+        let W = max(size.width - 200, panelSize.width + 80), H = size.height + panelSize.height - 40
+        let dockX = (W - size.width) / 2, dockY = H - size.height - 12
+        let view = ZStack(alignment: .topLeading) {
+            ReadmeWallpaper(dockGlow: CGPoint(x: 0.5, y: (dockY + size.height - 30) / H), dockGlowWidth: size.width / W * 1.05)
+            DockRootView(state: st).frame(width: size.width, height: size.height).offset(x: dockX, y: dockY)
+            WPPanelView(model: model, interactive: false)
+                .offset(x: min(max(dockX + icon - panelSize.width / 2, 12), W - panelSize.width - 12), y: dockY - panelSize.height + 96)
+        }
+        .frame(width: W, height: H, alignment: .topLeading).clipped()
+        write(view, to: out.appendingPathComponent("previews.jpg"), width: 1600)
     }
 
     @MainActor private static func themes(_ shots: [(String, NSImage)], _ out: URL) {
@@ -224,7 +278,7 @@ enum ReadmeArt {
         }
         .padding(.vertical, 46).padding(.horizontal, 60)
         .background(ReadmeWallpaper())
-        write(view, to: out.appendingPathComponent("themes.jpg"), width: 2000)
+        write(view, to: out.appendingPathComponent("themes.jpg"), width: 1600)
     }
 
     @MainActor private static func widgets(_ shots: [NSImage], _ out: URL) {
@@ -233,7 +287,7 @@ enum ReadmeArt {
         }
         .padding(.vertical, 50).padding(.horizontal, 70)
         .background(ReadmeWallpaper())
-        write(view, to: out.appendingPathComponent("widgets.jpg"), width: 1800)
+        write(view, to: out.appendingPathComponent("widgets.jpg"), width: 1600)
     }
 
     // MARK: Helpers
@@ -303,21 +357,54 @@ enum ReadmeArt {
     }
 }
 
-/// A soft, colourful desktop in the icon's palette.
+/// A designed desktop: a deep blue-violet gradient, a few soft glows, an optional glow behind a dock,
+/// fine noise (hides banding in the JPEG) and a vignette.
 private struct ReadmeWallpaper: View {
+    /// Where a dock sits, as a fraction of the picture; a soft light is put behind it.
+    var dockGlow: CGPoint? = nil
+    var dockGlowWidth: CGFloat = 0.6
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
-                LinearGradient(colors: [Color(red: 0.16, green: 0.09, blue: 0.40), Color(red: 0.06, green: 0.05, blue: 0.16)],
+                LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.40), Color(red: 0.04, green: 0.04, blue: 0.15)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                Circle().fill(Color(red: 1.0, green: 0.27, blue: 0.56).opacity(0.55))
-                    .frame(width: w * 0.7, height: w * 0.7).position(x: w * 0.12, y: h * 0.95).blur(radius: w * 0.12)
-                Circle().fill(Color(red: 0.16, green: 0.78, blue: 1.0).opacity(0.45))
-                    .frame(width: w * 0.6, height: w * 0.6).position(x: w * 0.92, y: h * 0.08).blur(radius: w * 0.12)
-                Circle().fill(Color(red: 0.55, green: 0.36, blue: 1.0).opacity(0.45))
-                    .frame(width: w * 0.5, height: w * 0.5).position(x: w * 0.55, y: h * 0.45).blur(radius: w * 0.12)
+                Circle().fill(Color(red: 0.20, green: 0.42, blue: 1.0).opacity(0.50))
+                    .frame(width: w * 0.62, height: w * 0.62).position(x: w * 0.90, y: h * 0.05).blur(radius: w * 0.13)
+                Circle().fill(Color(red: 0.52, green: 0.30, blue: 1.0).opacity(0.50))
+                    .frame(width: w * 0.55, height: w * 0.55).position(x: w * 0.38, y: h * 0.40).blur(radius: w * 0.13)
+                Circle().fill(Color(red: 0.86, green: 0.26, blue: 0.62).opacity(0.28))
+                    .frame(width: w * 0.5, height: w * 0.5).position(x: w * 0.04, y: h * 1.02).blur(radius: w * 0.12)
+                if let g = dockGlow {
+                    Ellipse().fill(Color(red: 0.55, green: 0.55, blue: 1.0).opacity(0.38))
+                        .frame(width: w * dockGlowWidth, height: h * 0.16)
+                        .position(x: w * g.x, y: h * g.y).blur(radius: w * 0.045)
+                }
+                RadialGradient(colors: [.clear, .black.opacity(0.50)], center: .center,
+                               startRadius: max(w, h) * 0.30, endRadius: max(w, h) * 0.78)
+                ReadmeNoise().blendMode(.overlay).opacity(0.10)
             }
+        }
+    }
+}
+
+/// A tile of grey noise.
+private struct ReadmeNoise: View {
+    private static let tile: CGImage? = {
+        let n = 256
+        guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let data = ctx.data else { return nil }
+        let px = data.bindMemory(to: UInt8.self, capacity: n * n)
+        var rng = SystemRandomNumberGenerator()
+        for i in 0..<(n * n) { px[i] = UInt8.random(in: 0...255, using: &rng) }
+        return ctx.makeImage()
+    }()
+
+    var body: some View {
+        if let t = Self.tile {
+            Image(decorative: t, scale: 2).resizable(resizingMode: .tile)
         }
     }
 }
