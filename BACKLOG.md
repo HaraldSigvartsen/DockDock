@@ -1,5 +1,81 @@
 # DockDock – backlog
 
+## Round 3 (9 Dec 2026, towards 2.2)
+
+Status: ✅ done and installed · 🟡 built, not checked in daily use · ⬜ open · ❓ needs a decision or detail from Harald.
+Effort: S under an hour, M a few hours, L a day or more.
+
+### A. Needs Harald (nothing else moves these)
+- ⬜ **Switch DockDock on in Enhetskontroll og datatilgang.** Until then: no badges, no window list in right-click menus, Vorssaint windows still go behind the dock. S
+- ❓ **Full screen still shows the dock?** Which app, which display, was the dock always visible or only on hover? `log stream --predicate 'subsystem == "app.dockdock.mac" AND category == "fullscreen"'` shows what DockDock detects.
+- ❓ **"When you hover over widgets"** (message cut off): what appears on top of things? Name label, popover, or something else?
+- ❓ **"Oppdater readme'en og …"** was cut off: what was the rest?
+- ❓ **Extra Brightness** question from the first round was never answered.
+- ❓ The old Havn checkout has an uncommitted, superseded `WorkAIWidgets.swift`: delete it?
+
+### B. Ship 2.2
+1. ⬜ Commit this round (Settings cleanup, menus, updater, full screen) in logical pieces. S
+2. ⬜ Bump `Resources/Info.plist` to 2.2 / build 7, run `Tools/release.sh` (adds `auto_updates true` to the cask). S
+3. ⬜ **Prove the updater swap**: the installed 2.1 should find 2.2, verify, replace itself and relaunch with Accessibility still granted. M
+4. ⬜ Release notes template in `release.sh` (what's new, upgrade note, SHA) instead of by hand. S
+5. ⬜ `CHANGELOG.md`, so "What's new" in the update alert has a stable source. S
+
+### C. Right-click menus (macOS-like, with our tweaks)
+1. 🟡 Menu opens beside the icon, away from the edge; Options ▸, Hide/Quit with ⌥ alternates; window list at the top.
+2. ⬜ **Check by hand** on all four edges, on the second display, with magnified icons, with Control-click. M
+3. ⬜ App-provided items (New Window, recent files, VS Code's "New Window"): read them from the app's menu bar over Accessibility. L
+4. ⬜ Window list: thumbnails or a ◆ for minimised and a ✓ for the front window, like macOS. M
+5. ⬜ Keep-in-Dock toggle for running apps shows the right state straight after adding. S
+
+### D. Full screen and windows
+1. 🟡 Dock needs 0.5 s against the edge in full screen; menu bar that stays visible is now detected; detection is logged.
+2. ⬜ Test matrix: video in Safari, a Keynote slideshow, a borderless game, Stage Manager, a second display. M
+3. ⬜ Per-dock option: "Hide in full screen" (default on). S
+4. ⬜ Keep-windows-clear: left/right docks, Stage Manager, per-app exclusions. M
+5. ⬜ Check that Vorssaint-snapped windows stop above the dock once Accessibility is on. S
+
+### E. Updates
+1. 🟡 Daily check, signature and checksum verification, Check Now, skip version.
+2. ⬜ Keep the previous app as `DockDock.app.previous` for one launch, so a bad update can be rolled back. M
+3. ⬜ "What's new" after an update. S
+4. ⬜ Back off when GitHub rate-limits (ETag / `If-None-Match`). S
+5. ⬜ Developer ID signing and notarization, so first install doesn't need Open Anyway (needs a paid Apple developer account). L
+
+### F. Settings
+1. ✅ One home for every setting; General page reordered; Content page slimmed.
+2. ⬜ Search field in Settings. M
+3. ⬜ First-run checklist: permissions with a status per item (Accessibility, Screen Recording, Calendars). M
+4. ⬜ Export and import a Profile or a whole setup as a file. M
+5. ⬜ Snapshot of every page in `--selftest` so layout regressions show up. M
+
+### G. Tests and tooling
+1. ✅ Self-test skips frame-loop checks on a locked screen instead of failing.
+2. ⬜ GitHub Actions: build and self-test on a macOS runner (ad-hoc signed). M
+3. ⬜ Menu placement test through a real popUp on a test panel, not only the math. M
+4. ⬜ Self-test for the updater swap with a fake release served from a local folder. M
+5. ⬜ Rename leftovers from "Havn" (`HAVN_SUPPORT_DIR`, folder names, old support dir) after migration. S
+
+### H. Widgets (carried over from round 2)
+1. ⬜ CPU temperature. M
+2. ⬜ Spotify / Music queue. M
+3. ⬜ Screen recorder. L
+4. ⬜ Global shortcut for Mic Mute. S
+5. ⬜ Outlook: reply/open from the agenda popover. M
+
+### I. Performance and polish
+1. ⬜ Measure idle CPU and wakeups with two docks (frame loop, `FullScreenWatch` timer, badge polling). M
+2. ⬜ Pause the frame loop while a dock is hidden and the pointer is away. M
+3. ⬜ Reduce-motion and Increase-contrast support. M
+4. ⬜ VoiceOver labels on dock items. M
+5. ⬜ README screenshots for the new Settings and menus. S
+
+### J. Ideas, not committed
+- Hover previews for folders (like stacks) · per-display Profiles · Shortcuts integration (run a Shortcut from a widget) · menu bar item for widgets.
+
+---
+
+## Round 1–2 (6 Dec 2026, DockDock 2.0, build 5)
+
 Requested 6 Dec 2026. First round landed 6 Dec 2026 (DockDock 2.0, build 5) – status per item below.
 
 **Needs a hands-on check on the real Mac:** dragging in Edit Dock, the Dock Map and jiggle mode, Esc/click-outside ending jiggle mode, live window previews, and the new widgets' real actions (Mic Mute, switching sound devices, Show Desktop, ejecting, switching keyboard layout, the speed test, Join on a real Teams invite)

@@ -1,0 +1,23 @@
+# Changelog
+
+Each release's section is used as its GitHub release notes and in the update alert, so the first lines should be
+the ones people read. `Tools/release.sh` takes the section for the version in `Resources/Info.plist`.
+
+## 2.2
+
+- **DockDock updates itself.** It checks GitHub once a day and offers new versions: Install and Relaunch, Later or Skip This Version. An update is only installed when its checksum matches and it's signed with the same certificate as the copy you're running, so your permissions stay. Check by hand under **Settings → About DockDock** or from the menu bar icon.
+- **Right-click menus like the macOS Dock.** The menu opens just above the icon instead of under the pointer. It lists the app's open windows (needs Accessibility), then Options ▸ with Keep in Dock and Show in Finder, then Show, Close All Windows, Hide and Quit. Hold ⌥ for Hide Others and Force Quit. Folders and the dock itself got the same layout.
+- **A tidier Settings window.** Every setting now lives in one place: Docks, Content, Layout, Theme, General, Shortcuts and About. Profile choice is in the bar above the editor, which can also delete a Profile. The Docks page is the map and the list.
+- **Full screen.** A dock in full screen only slides in when the pointer rests against the screen edge for half a second, like the macOS Dock, so reaching for a video's controls doesn't bring it over them. Full screen is also recognised when the menu bar is set to stay visible.
+
+Upgrading from 2.1: install 2.2 once (`brew upgrade --cask dockdock`, or download it below). From then on DockDock updates itself. 2.2 is signed like 2.1, so macOS keeps the permissions you granted.
+
+## 2.1
+
+- **Windows stay clear of the dock.** While a dock is always visible at a screen edge, windows you maximise or snap to that edge end just before it. Needs Accessibility.
+- **Docks step aside in full screen**, the way the macOS Dock does.
+- **Outlook widget** with the week's meetings, **Homebrew** install, and every release signed with the same certificate.
+
+## 2.0
+
+Window previews, 18 more widgets, per-dock looks, the Edit Dock page, the Dock Map, on-screen edit mode and vertical docks.

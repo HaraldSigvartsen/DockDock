@@ -40,16 +40,18 @@
 | 🔍 **Magnification that feels right** | Choose a wave, zoom or lift effect and set its width and speed. The dock grows around a fixed centre, so it never slides away from your pointer. |
 | 🗂️ **Profiles** | Switch what a dock shows (for example Work, Focus or Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
 | 🪟 **Window previews and badges** | Hover over a running app to see its windows. Badges from your apps show up on their icons. |
-| ✏️ **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock, or use the Edit Dock page and the Dock Map in Settings. |
+| ✏️ **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock, or use the Content page and the map on the Docks page in Settings. |
 | 📐 **Windows stay clear** | While a dock is always visible at a screen edge, windows you maximise or snap to that edge, with the green button or a window manager, end just before it, like with the macOS Dock. A dock that only shows on hover leaves the whole screen to your windows. |
-| 🎬 **Steps aside in full screen** | When an app goes full screen, a dock on that display hides, the way the macOS Dock does. Move the pointer to the edge to bring it back. |
+| 🎬 **Steps aside in full screen** | When an app goes full screen, a dock on that display hides, the way the macOS Dock does. Rest the pointer against the edge for a moment to bring it back. |
+| 🖱️ **Menus like the macOS Dock** | Right-click an icon and its menu opens just above it: the app's open windows, Options for Keep in Dock and Show in Finder, then Hide and Quit. Hold <kbd>⌥</kbd> for Hide Others and Force Quit. |
+| 🔄 **Updates itself** | DockDock checks GitHub once a day and offers new versions. It only installs a download that's signed like the copy you're running. |
 | 🫥 **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock and brings it back when you turn the option off or quit. |
 
 ## 🎛️ Widgets
 
 ![Three rows of DockDock widgets: clocks, a month calendar, time zones and sun times; Now Playing, battery, CPU and RAM, storage, uptime, volume and dark mode; Pomodoro, timer, stopwatch, water, to-do, calculator and day progress](docs/images/widgets.jpg)
 
-Add a widget from the menu bar icon, from Settings → Widgets, or by right-clicking a dock. Many widgets open a
+Add a widget from the menu bar icon, from Settings → Content, or by right-clicking a dock (Add to Dock). Many widgets open a
 popover with more detail when you click them.
 
 | | Widgets |
@@ -76,8 +78,9 @@ With [Homebrew](https://brew.sh):
 brew install --cask haraldsigvartsen/dockdock/dockdock
 ```
 
-`brew upgrade` installs new versions. DockDock isn't notarized by Apple, so the cask clears the quarantine flag
-after installing and macOS opens it without asking.
+DockDock updates itself (Settings → About DockDock, or **Check for Updates…** in the menu bar icon), so
+`brew upgrade` leaves it alone. DockDock isn't notarized by Apple, so the cask clears the quarantine flag after
+installing and macOS opens it without asking.
 
 Or install it by hand:
 
@@ -132,7 +135,7 @@ DockDock keeps working.
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Badges on app icons, the window list for window previews, and keeping windows clear of an always-visible dock |
+| Accessibility | Badges on app icons, the window list in window previews and right-click menus, and keeping windows clear of an always-visible dock |
 | Screen Recording | Thumbnails in window previews |
 | Calendars | The Next Meeting widget and the meetings in the Outlook widget |
 | Reminders | The Reminders widget |

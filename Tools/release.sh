@@ -39,6 +39,8 @@ cask "dockdock" do
     strategy :github_latest
   end
 
+  # DockDock updates itself (Check for Updates…), so brew upgrade leaves it alone.
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :sonoma
 
@@ -58,6 +60,32 @@ cask "dockdock" do
     "~/Library/Preferences/app.dockdock.mac.plist",
   ]
 end
+EOF
+}
+
+notes() {  # The GitHub release notes: this version's CHANGELOG.md section, then how to install it.
+    awk -v v="$VERSION" '$0 == "## " v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+    cat <<EOF
+
+## Install
+
+With [Homebrew](https://brew.sh):
+
+\`\`\`bash
+brew install --cask haraldsigvartsen/dockdock/dockdock
+\`\`\`
+
+Or by hand:
+
+1. Download **$ZIPNAME** below, unzip it and move **DockDock.app** to your Applications folder.
+2. DockDock isn't notarized by Apple, so macOS stops it the first time you open it. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You can also run:
+   \`\`\`bash
+   xattr -dr com.apple.quarantine /Applications/DockDock.app
+   \`\`\`
+
+Requires macOS 14 Sonoma or later on Apple silicon. Each permission DockDock asks for is optional and only needed for the features it's used for. The [README](https://github.com/$REPO#-permissions) lists them.
+
+SHA-256 of $ZIPNAME: \`$1\`
 EOF
 }
 
@@ -119,6 +147,7 @@ release)
         echo "$TAG is already released. Raise CFBundleShortVersionString in Resources/Info.plist, or use --tap-only."
         exit 1
     fi
+    grep -q "^## $VERSION\$" CHANGELOG.md || { echo "Add a ## $VERSION section to CHANGELOG.md first: it becomes the release notes."; exit 1; }
     ./build.sh
     ditto -c -k --keepParent build/DockDock.app "build/$ZIPNAME"
     SHA="$(shasum -a 256 "build/$ZIPNAME" | cut -d' ' -f1)"
@@ -126,7 +155,9 @@ release)
     confirm "Tag $(git rev-parse --short HEAD) as $TAG, publish the GitHub release and update the tap?"
     git tag "$TAG"
     git push -q origin "$TAG"
-    gh release create "$TAG" "build/$ZIPNAME" -R "$REPO" --title "DockDock $VERSION" --generate-notes
+    notes "$SHA" > "$WORK/notes.md"
+    [ -s "$WORK/notes.md" ] && grep -q "^- " "$WORK/notes.md" || { echo "CHANGELOG.md has no section for $VERSION."; exit 1; }
+    gh release create "$TAG" "build/$ZIPNAME" -R "$REPO" --title "DockDock $VERSION" --notes-file "$WORK/notes.md"
     update_tap "$SHA"
     ;;
 *)
