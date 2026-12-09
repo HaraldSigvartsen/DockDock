@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Snapshot and self-test runs: no single-instance check and no macOS Dock changes.
     static var isToolRun: Bool {
-        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" } || SelfTest.isRequested
+        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" || $0 == "--updater-notify-test" } || SelfTest.isRequested
     }
 
     /// Controllers in the order the docks are listed in settings.
@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--updater-notify-test") { Updater.notifyTest(); return }
         if let i = CommandLine.arguments.firstIndex(of: "--updater-dry-run"), i + 1 < CommandLine.arguments.count {
             Updater.dryRun(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             return
@@ -59,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusItem()
         registerHotkeys()
         Updater.shared.start()
+        Updater.shared.$status
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshUpdateBadge() }
+            .store(in: &cancellables)
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot-settings"), i + 2 < args.count {
             let dockIdx = i + 3 < args.count ? Int(args[i + 3]) : nil
@@ -221,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Status item
 
+    private var updateDot: NSView?
+
     func updateStatusItem() {
         if Store.shared.settings.showMenuBarIcon {
             if statusItem == nil { setupStatusItem() }
@@ -236,6 +243,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem?.menu = menu
+        refreshUpdateBadge()
+    }
+
+    /// The release waiting to be installed, if an update check has found one.
+    private var pendingUpdate: Updater.Release? {
+        MainActor.assumeIsolated { if case .available(let r) = Updater.shared.status { return r } else { return nil } }
+    }
+
+    /// An update is ready: the menu bar icon gets a red dot, like an app's badge.
+    func refreshUpdateBadge() {
+        guard let button = statusItem?.button else { return }
+        if pendingUpdate == nil { updateDot?.removeFromSuperview(); updateDot = nil; return }
+        if updateDot == nil {
+            let dot = NSView(frame: NSRect(x: 0, y: 0, width: 8, height: 8))
+            dot.wantsLayer = true
+            dot.layer?.backgroundColor = NSColor.systemRed.cgColor
+            dot.layer?.cornerRadius = 4
+            dot.layer?.borderWidth = 1
+            dot.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
+            button.addSubview(dot)
+            updateDot = dot
+        }
+        let b = button.bounds
+        updateDot?.frame = NSRect(x: b.maxX - 12, y: button.isFlipped ? 2 : b.height - 10, width: 8, height: 8)
+        button.toolTip = "A DockDock update is ready"
+    }
+
+    @objc func installUpdateAction() {
+        if let r = pendingUpdate { MainActor.assumeIsolated { Updater.shared.offer(r) } }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -243,6 +279,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let store = Store.shared
         let docks = store.config.docks
 
+        if let r = pendingUpdate {
+            let update = NSMenuItem(title: "Update to DockDock \(r.version)…", action: #selector(installUpdateAction), keyEquivalent: "")
+            update.target = self
+            menu.addItem(update)
+            menu.addItem(.separator())
+        }
         let toggle = NSMenuItem(title: docks.count > 1 ? "Show / Hide Docks" : "Show / Hide Dock",
                                 action: #selector(toggleDock), keyEquivalent: "")
         toggle.target = self

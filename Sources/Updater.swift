@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Security
+import UserNotifications
 
 /// Keeps DockDock up to date from its GitHub releases, the way Sparkle-style Mac apps do.
 ///
@@ -48,6 +49,7 @@ final class Updater: ObservableObject {
         static let automatic = "updatesAutomatic"
         static let lastCheck = "updatesLastCheck"
         static let skipped = "updatesSkippedVersion"
+        static let notified = "updatesNotifiedVersion"
     }
 
     private var timer: Timer?
@@ -64,6 +66,13 @@ final class Updater: ObservableObject {
     /// Starts the daily check: shortly after launch, then hourly looks whether a day has passed.
     func start() {
         guard !AppDelegate.isToolRun, timer == nil else { return }
+        UpdateNotifier.shared.start()
+        // Pretend an update is waiting, to look at the menu bar badge and menu item: DOCKDOCK_FAKE_UPDATE=9.9 open ...
+        if let v = ProcessInfo.processInfo.environment["DOCKDOCK_FAKE_UPDATE"], !v.isEmpty {
+            let page = URL(string: "https://github.com/\(Self.repo)/releases")!
+            status = .available(Release(version: v, notes: "Test update.", page: page, zip: page, sha256: nil))
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkIfDue() }
         let t = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkIfDue() }
@@ -95,7 +104,11 @@ final class Updater: ObservableObject {
             }
             status = .available(release)
             let skipped = UserDefaults.standard.string(forKey: Keys.skipped)
-            if userInitiated || skipped != release.version { offer(release) }
+            if userInitiated {
+                offer(release)
+            } else if skipped != release.version {
+                await announce(release)
+            }
         } catch {
             status = .failed(error.localizedDescription)
             if userInitiated { inform("Couldn’t check for updates", error.localizedDescription) }
@@ -104,7 +117,16 @@ final class Updater: ObservableObject {
 
     // MARK: Asking
 
-    private func offer(_ r: Release) {
+    /// An automatic check found an update: a notification with an Install button, once per version. Without
+    /// notification permission it's the alert instead. Either way the menu bar icon keeps showing the update.
+    private func announce(_ r: Release) async {
+        guard UserDefaults.standard.string(forKey: Keys.notified) != r.version else { return }
+        UserDefaults.standard.set(r.version, forKey: Keys.notified)
+        if await UpdateNotifier.shared.post(r) { return }
+        offer(r)
+    }
+
+    func offer(_ r: Release) {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "DockDock \(r.version) is available"
@@ -296,6 +318,20 @@ final class Updater: ObservableObject {
         }
     }
 
+    /// `DockDock --updater-notify-test`: posts the update notification for a made-up version 9.9 and exits.
+    /// Clicking it does nothing. Asks for notification permission the first time, like a real update would.
+    static func notifyTest() {
+        UpdateNotifier.shared.inert = true
+        UpdateNotifier.shared.start()
+        let r = Release(version: "9.9", notes: "", page: URL(string: "https://github.com/\(repo)/releases")!,
+                        zip: URL(string: "https://github.com/\(repo)/releases")!, sha256: nil)
+        Task {
+            let ok = await UpdateNotifier.shared.post(r)
+            print("notification posted: \(ok)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(ok ? 0 : 1) }
+        }
+    }
+
     /// Opens the new copy once this one has quit.
     private static func relaunch(_ app: URL) {
         let p = Process()
@@ -304,5 +340,57 @@ final class Updater: ObservableObject {
                        "relaunch", String(getpid()), app.path]
         try? p.run()
         NSApp.terminate(nil)
+    }
+}
+
+/// The notification that says an update is ready. Click it for the alert with the release notes, or press
+/// Install and Relaunch right in the banner.
+@MainActor
+final class UpdateNotifier: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = UpdateNotifier()
+    /// Test runs show the notification but don't act on clicks.
+    var inert = false
+    private let installAction = "install"
+
+    func start() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let install = UNNotificationAction(identifier: installAction, title: "Install and Relaunch", options: [.foreground])
+        center.setNotificationCategories([UNNotificationCategory(identifier: "update", actions: [install],
+                                                                 intentIdentifiers: [])])
+    }
+
+    /// Posts the notification; false when notifications aren't allowed (the first call asks for permission).
+    func post(_ r: Updater.Release) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        var settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            settings = await center.notificationSettings()
+        }
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = "DockDock \(r.version) is available"
+        content.body = "You have \(Updater.currentVersion). Click to see what's new, or install it now."
+        content.categoryIdentifier = "update"
+        let request = UNNotificationRequest(identifier: "app.dockdock.update", content: content, trigger: nil)
+        do { try await center.add(request) } catch { return false }
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let action = response.actionIdentifier
+        Task { @MainActor in
+            if !self.inert, case .available(let r) = Updater.shared.status {
+                if action == self.installAction { await Updater.shared.install(r) } else { Updater.shared.offer(r) }
+            }
+        }
+        completionHandler()
     }
 }
