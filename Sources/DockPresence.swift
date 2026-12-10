@@ -49,7 +49,10 @@ final class PresenceTimer {
         if DockPresence.anyVisible {
             guard timer == nil, token != nil else { return }
             if fire { action() }
-            let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.action() }
+            let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+                IdleStats.hit("PresenceTimer \(self?.interval ?? 0) s")
+                self?.action()
+            }
             t.tolerance = tolerance
             RunLoop.main.add(t, forMode: .common)
             timer = t

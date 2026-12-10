@@ -1219,6 +1219,7 @@ final class ClipboardModel: ObservableObject {
     }
 
     private func poll() {
+        IdleStats.hit("ClipboardModel poll")
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChange else { return }
         lastChange = pb.changeCount

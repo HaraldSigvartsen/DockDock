@@ -49,14 +49,14 @@ final class FullScreenWatch {
     /// Whether `screen` shows a full-screen app. Cheap: reads the last scan. Never true in tool runs (self-test,
     /// snapshots), so a full-screen app on the Mac can't change their results.
     func covers(_ screen: NSScreen?) -> Bool {
-        guard let screen, !AppDelegate.isToolRun else { return false }
+        guard let screen, !AppDelegate.isToolRun || IdleReport.isRequested else { return false }
         if !started { start() }
         return displays.contains(Displays.displayID(screen))
     }
 
     /// Whether any display shows a full-screen app.
     var anyFullScreen: Bool {
-        guard !AppDelegate.isToolRun else { return false }
+        guard !AppDelegate.isToolRun || IdleReport.isRequested else { return false }
         if !started { start() }
         return !displays.isEmpty
     }
@@ -88,6 +88,7 @@ final class FullScreenWatch {
     }
 
     private func scan() {
+        IdleStats.hit("FullScreenWatch scan")
         let inputs = Self.mainThreadInputs()
         queue.async { [weak self] in
             guard let self else { return }

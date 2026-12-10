@@ -646,6 +646,7 @@ final class DockController: NSObject {
 
     /// Starts the frame loop again (or keeps it going) after something that can make the dock move.
     func wake() {
+        IdleStats.hit("dock frame loop woken by " + IdleStats.caller())
         // The pointer, the keyboard mode or a hotkey may have changed whether this dock belongs on a full-screen display;
         // look once the change has landed (this runs before it for published properties).
         if orderedOutForFullScreen || FullScreenWatch.shared.covers(currentScreen) {

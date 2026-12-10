@@ -95,7 +95,7 @@ final class IntellihideWatch {
     /// Whether a window covers `rect` (AppKit coordinates) as of the last scan. Never in tool runs (self-test,
     /// snapshots), so the windows on the Mac can't change their results.
     func covered(_ rect: CGRect) -> Bool {
-        guard !AppDelegate.isToolRun else { return false }
+        guard !AppDelegate.isToolRun || IdleReport.isRequested else { return false }
         asked = true
         if timer == nil { start() }
         return IntellihideLogic.covers(rect, by: windows)
@@ -120,6 +120,7 @@ final class IntellihideWatch {
     }
 
     private func tick() {
+        IdleStats.hit("Intellihide tick")
         guard asked else {
             timer?.invalidate()
             timer = nil

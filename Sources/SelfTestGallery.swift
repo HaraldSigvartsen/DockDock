@@ -10,8 +10,11 @@ enum SelfTestGallery {
         search(check)
         selectionAndKeys(check)
         addFlow(check)
-        MainActor.assumeIsolated { idle(check) }
+        if SelfTestPerf.group == .logic { print("skip  gallery idle (timing group: runs in its own pass)") } else { runIdle(check) }
     }
+
+    /// The gallery's idle-cost check on its own (the timing group runs it without the rest).
+    static func runIdle(_ check: (Bool, String) -> Void) { MainActor.assumeIsolated { idle(check) } }
 
     /// Every widget has a plain one-line blurb and search words, and nothing in the table is left over.
     private static func catalog(_ check: (Bool, String) -> Void) {
@@ -140,59 +143,31 @@ enum SelfTestGallery {
         let gallery = WidgetGalleryWindow.shared
         let model = WidgetGalleryModel.shared
         model.choose(.all)
-        func measure(_ seconds: TimeInterval) -> (wakeups: Double, cpu: Double) {
-            let counter = Wakeups()
-            let cpu0 = cpuSeconds(), t0 = CACurrentMediaTime()
-            spin(seconds)
-            let secs = CACurrentMediaTime() - t0
-            return (Double(counter.stop()) / secs, (cpuSeconds() - cpu0) / secs * 100)
+        // Median of several windows of the app's own wakeups and CPU time (see `SelfTestPerf.read`).
+        func measure() -> (wakeups: Double, cpu: Double) {
+            guard let r = SelfTestPerf.read() else { return (.nan, .nan) }
+            return (r.wakeups, r.cpuPct)
         }
+        func spin(_ seconds: TimeInterval) { SelfTestPerf.spin(seconds) }
         spin(1)
-        let base = measure(3)
+        let base = measure()
         gallery.show(quietly: true)
         spin(1.5)   // draws its first cards
         check(gallery.window?.isVisible == true, "the gallery window opens")
-        let open = measure(3)
+        let open = measure()
         // Walking through every kind's preview and detail pane starts nothing either.
         for k in WidgetKind.allCases { model.selected = k; spin(0.02) }
         spin(1)
-        let after = measure(3)
+        let after = measure()
         gallery.window?.close()
+        if base.wakeups.isNaN || open.wakeups.isNaN || after.wakeups.isNaN {
+            print("skip  gallery idle (the pointer kept moving during every window; leave it alone and run again)")
+            return
+        }
         print(String(format: "      gallery idle: closed %.1f wakeups/s %.2f%% CPU, open %.1f/s %.2f%%, after browsing %.1f/s %.2f%%",
                      base.wakeups, base.cpu, open.wakeups, open.cpu, after.wakeups, after.cpu))
         check(open.wakeups <= base.wakeups + 3 && after.wakeups <= base.wakeups + 3,
               "the open gallery adds no timers: main-thread wakeups stay within 3/s of the closed baseline")
         check(open.cpu <= base.cpu + 1.5 && after.cpu <= base.cpu + 1.5, "the open gallery adds under 1.5 % of a core while idle")
-    }
-
-    private static func spin(_ seconds: TimeInterval) {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end { RunLoop.main.run(mode: .default, before: end) }
-    }
-
-    private static func cpuSeconds() -> Double {
-        var u = rusage()
-        getrusage(RUSAGE_SELF, &u)
-        func s(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
-        return s(u.ru_utime) + s(u.ru_stime)
-    }
-
-    /// Counts how often the main run loop wakes up (timers, display links, dispatches, events: any source).
-    private final class Wakeups {
-        private var observer: CFRunLoopObserver?
-        fileprivate var count = 0
-        init() {
-            var ctx = CFRunLoopObserverContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                               retain: nil, release: nil, copyDescription: nil)
-            observer = CFRunLoopObserverCreate(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0, { _, _, info in
-                Unmanaged<Wakeups>.fromOpaque(info!).takeUnretainedValue().count += 1
-            }, &ctx)
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        }
-        func stop() -> Int {
-            if let o = observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
-            observer = nil
-            return count
-        }
     }
 }

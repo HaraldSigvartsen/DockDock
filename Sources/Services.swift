@@ -297,6 +297,7 @@ final class BadgeMonitor: ObservableObject {
     }
 
     func poll() {
+        IdleStats.hit("BadgeMonitor poll")
         let t = AXIsProcessTrusted()
         if t != trusted { trusted = t }
         guard t, Store.shared.settings.showBadges,

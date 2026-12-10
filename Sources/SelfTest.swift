@@ -16,6 +16,7 @@ enum SelfTest {
         var failures = 0
         func check(_ ok: Bool, _ msg: String) {
             print(ok ? "ok    \(msg)" : "FAIL  \(msg)")
+            fflush(stdout)   // piped output is block-buffered; a crash must not lose the lines before it
             if !ok { failures += 1 }
         }
         /// A locked screen stops the docks' frame loop, so checks about what a dock shows can't pass. They're
@@ -71,6 +72,12 @@ enum SelfTest {
         var added = UUID(), dup = UUID()
         weak var dupController: DockController?
 
+        // The timing group (see SelfTestPerf.Group): only the idle-budget checks, on a fresh config.
+        if SelfTestPerf.group == .timing {
+            steps.append { SelfTestPerf.run(check); SelfTestGallery.runIdle(check) }
+            DispatchQueue.main.async(execute: next)
+            return
+        }
         steps.append {
             check(controllersMatch(), "one controller per enabled dock at launch (\(app.controllers.count))")
         }
