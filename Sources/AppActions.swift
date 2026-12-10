@@ -7,8 +7,12 @@ enum AppActions {
 
     /// A click on an app's icon in a dock (shared with keyboard access): hides the app when it's the active one and the
     /// setting says so, otherwise opens or brings it forward, bouncing the icon while it launches.
-    static func openFromDock(path: String, app: NSRunningApplication?, state: DockState, settings: DockEnv) {
-        if settings.clickActiveToHide, let app, app.isActive { app.hide(); return }
+    static func openFromDock(path: String, app: NSRunningApplication?, state: DockState, settings: DockEnv, hidingFront: Bool = false) {
+        if hidingFront {
+            // ⌥-click: the app you were in steps aside as the clicked one comes forward.
+            if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != app?.processIdentifier,
+               front.processIdentifier != getpid() { front.hide() }
+        } else if settings.clickActiveToHide, let app, app.isActive { app.hide(); return }
         if app == nil && settings.dock.bounceOnLaunch {
             state.bounce(path: URL(fileURLWithPath: path).standardizedFileURL.path, times: 2)
         }

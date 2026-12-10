@@ -231,6 +231,9 @@ struct ThemedBackground: View {
     var withinWindow = false
     /// The bar runs top-to-bottom (left/right docks): gradients follow it.
     var vertical = false
+    /// System Settings → Accessibility → Display → Reduce transparency: blur and glass give way to a plain surface.
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -245,6 +248,9 @@ struct ThemedBackground: View {
 
     @ViewBuilder private func fill(_ shape: RoundedRectangle) -> some View {
         switch theme.background {
+        case .liquidGlass where reduceTransparency, .glass where reduceTransparency:
+            shape.fill(scheme == .dark ? Color(white: 0.17) : Color(white: 0.95))
+                .overlay(shape.fill(theme.color1.color))
         case .liquidGlass where OffscreenRender.active, .glass where OffscreenRender.active:
             // ImageRenderer can't draw blur: a light frosted stand-in for README images.
             shape.fill(Color.white.opacity(0.16))

@@ -57,6 +57,8 @@ struct DockGeometry: Equatable {
     var waveWidth: CGFloat = 2.7
     /// Largest extra bar length while hovering (measured in `relayout`).
     var maxGrowth: CGFloat = 0
+    /// Pixels per point of the display the dock is on (2 on Retina): magnified sizes snap to this grid.
+    var backingScale: CGFloat = 2
 
     /// Resting content size across the bar: one icon in a horizontal dock, the widest item (at least one icon)
     /// in a vertical one.
@@ -126,7 +128,7 @@ final class DockState: ObservableObject {
 
     /// Bounces an app icon away from the screen edge (`bounces` holds the current height, positive = away).
     func bounce(path: String, times: Int) {
-        guard times > 0 else { return }
+        guard times > 0, !DockMotion.reduced else { return }
         let h = geo.size * 0.35
         withAnimation(.easeOut(duration: 0.18)) { bounces[path] = h }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
@@ -202,14 +204,15 @@ func buildEntries(dock s: DockConfig, profile: Profile, running: [NSRunningAppli
             if let last = out.last?.pinnedItem, last.widget == .trash { insertAt -= 1 }
             // No automatic divider when the pinned part already ends with the user's own separator.
             let endsWithSeparator = insertAt > 0 && out[insertAt - 1].pinnedItem?.kind == .separator
-            var block: [DockEntry] = out.isEmpty || endsWithSeparator ? []
+            var block: [DockEntry] = insertAt == 0 || endsWithSeparator ? []
                 : [DockEntry(id: "divider-running", kind: .divider, baseWidth: 9, magnifies: false, cross: size)]
             block += extra.map { DockEntry(id: "run-\($0.processIdentifier)", kind: .running($0), baseWidth: size, magnifies: true, cross: size) }
             if insertAt < out.count { block.append(DockEntry(id: "divider-trash", kind: .divider, baseWidth: 9, magnifies: false, cross: size)) }
             out.insert(contentsOf: block, at: insertAt)
         }
     }
-    if s.showAddButton {
+    // A dock with nothing in it still needs something to point at (and drop onto), so it keeps the + button.
+    if s.showAddButton || out.isEmpty {
         out.append(DockEntry(id: "add-button", kind: .addButton, baseWidth: size * 0.62, magnifies: false, cross: size))
     }
     if s.edge == .floating {
@@ -274,9 +277,15 @@ final class DockController: NSObject {
     private var lastFrame = CACurrentMediaTime()
     private var pendingSince: Date?
     private var pendingTarget: Bool?
+    /// When the pointer left this dock's display for another one (a pointer-following dock that is showing).
+    private var pointerAwaySince: Date?
+    /// Esc was pressed during the item drag that is going on.
+    private var dragCancelled = false
+    static let pointerHopDelay: TimeInterval = 0.25
     var hotkeyOverride = false { didSet { wake() } }
     private var scrollAccum: CGFloat = 0
     private var lastScrollSwitch = Date.distantPast
+    private var lastScrollEvent: TimeInterval = 0
     private var currentScreen: NSScreen?
     /// The dock's chosen display isn't connected, so the panel is hidden.
     private(set) var offScreen = false
@@ -294,6 +303,8 @@ final class DockController: NSObject {
     private var frontBeforePopover: NSRunningApplication?
     private var activatedForPopover = false
     private var restoreFocusOnClose = true
+    /// The display's visible frame at the last layout: it changes with the menu bar (auto-hide, full screen) and the macOS Dock.
+    private var lastVisibleFrame = NSRect.zero
 
     init(dockID: UUID) {
         self.dockID = dockID
@@ -325,6 +336,14 @@ final class DockController: NSObject {
             guard !self.offScreen, !self.isHiddenForFullScreen else { return }
             self.panel.orderFrontRegardless()
         }))
+        // After sleep the displays settle a moment later than the wake itself: lay out again once they have.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            observers.append((wnc, wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.currentScreen = nil
+                self?.relayout()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.currentScreen = nil; self?.relayout() }
+            }))
+        }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             self?.handleScroll(e) ?? e
         }
@@ -402,7 +421,7 @@ final class DockController: NSObject {
         wake()
         let d = dock
         let store = Store.shared
-        let target = d.screenMode == .pointer ? (currentScreen ?? Displays.screen(for: d)) : Displays.screen(for: d)
+        let target = d.screenMode == .pointer ? (currentScreen ?? screen(for: d)) : screen(for: d)
         guard let screen = target else {
             // Chosen display is unplugged: keep the dock out of the way until it returns.
             currentScreen = nil
@@ -421,109 +440,38 @@ final class DockController: NSObject {
             orderedOutForFullScreen = false
         }
         currentScreen = screen
-        let frame = screen.frame, vf = screen.visibleFrame
+        lastVisibleFrame = screen.visibleFrame
+        let plan = DockLayout.plan(dock: d, profile: store.profile(forDock: dockID), running: RunningApps.shared.apps,
+                                   profileCount: store.config.profiles.count, frame: screen.frame, visible: Displays.usableFrame(screen),
+                                   floatPos: livePos ?? d.floatPos(on: screen), scale: screen.backingScaleFactor)
 
-        let floating = d.edge == .floating
-        let vertical = d.edge.isVertical
-        let effect = d.effectiveHoverEffect
-        var g = DockGeometry()
-        g.vertical = vertical
-        g.spacing = CGFloat(d.spacing)
-        g.distance = floating ? 8 : CGFloat(d.distance)
-        g.align = floating ? .center : d.align
-        g.effect = effect
-        g.waveWidth = CGFloat(min(6, max(1, d.waveWidth)))
-        // Room along the edge: the screen width, or the visible height (below the menu bar) for a vertical dock.
-        let mainRoom = vertical ? vf.height : frame.width
-        let magRatio = effect == .none ? 1 : max(1, CGFloat(d.magnifiedSize / max(1, d.iconSize)))
-        // Adapt size: shrink icons until the bar fits on screen.
-        var size = CGFloat(d.iconSize)
-        var entries: [DockEntry] = []
-        let profile = store.profile(forDock: dockID)
-        for _ in 0..<6 {
-            entries = buildEntries(dock: d, profile: profile, running: RunningApps.shared.apps, size: size)
-            let pad = max(6, size * 0.14)
-            let w = entries.reduce(0) { $0 + $1.baseWidth } + g.spacing * CGFloat(max(0, entries.count - 1)) + pad * 2
-            // Leave room for the bar to grow while hovering, so it never gets pushed against a screen edge.
-            let growth: CGFloat
-            switch effect {
-            case .wave: growth = (magRatio - 1) * size * 2
-            case .zoom: growth = (magRatio - 1) * size
-            case .lift, .none: growth = 0
-            }
-            let avail = mainRoom - 24 - growth
-            if w <= avail || size <= 20 { break }
-            let fixed = g.spacing * CGFloat(max(0, entries.count - 1)) + CGFloat(entries.filter { $0.baseWidth < 10 }.count) * 9
-            size = max(20, floor(size * (avail - fixed) / max(1, w - fixed)))
+        // Icons coming, going or changing places glide to their new spots (not with Reduce Motion, and not while the
+        // dock is out of sight).
+        let reshuffled = state.visible && !state.entries.isEmpty && state.entries.map(\.id) != plan.entries.map(\.id)
+        let apply = {
+            self.state.entries = plan.entries
+            if self.state.geo != plan.geo { self.state.geo = plan.geo }
         }
-        g.size = size
-        g.magSize = size * magRatio
-        g.cross = vertical ? max(size, entries.map(\.cross).max() ?? size) : 0
-        g.pad = max(6, (g.size * 0.14).rounded())
-        let content = entries.reduce(0) { $0 + $1.baseWidth } + g.spacing * CGFloat(max(0, entries.count - 1))
-        g.baseLength = content + g.pad * 2
-        g.maxGrowth = DockController.maxGrowth(entries: entries, g: g)
-        g.profileCount = Store.shared.config.profiles.count
-
-        let extra = (g.magSize - g.size) * 3.2 + 140
-        let length = min(mainRoom, (g.baseLength + extra).rounded())
-        // Across the bar: the bar, room for magnified/lifted icons, then the hover labels (beside the icons in
-        // a vertical dock) and the profile strip (above or below the bar in a vertical dock).
-        let depth = vertical
-            ? (g.distance + g.barThickness + (g.magSize - g.size) + 10 + (d.showLabels ? 260 : 24)).rounded()
-            : (g.distance + g.barThickness + (g.magSize - g.size) + g.labelSpace + g.stripHeight + 10).rounded()
-        g.panelSize = vertical ? CGSize(width: depth, height: length) : CGSize(width: length, height: depth)
-
-        let newFrame: NSRect
-        if floating {
-            newFrame = placeFloating(&g, at: livePos ?? d.floatPos(on: screen), on: screen)
-        } else {
-            // Along the edge: aligned within the screen width, or within the visible height for a vertical dock.
-            let lo = vertical ? vf.minY : frame.minX, hi = vertical ? vf.maxY : frame.maxX
-            let start: CGFloat   // panel origin along the main axis, in screen coordinates
-            switch d.align {
-            case .center:
-                start = (lo + hi) / 2 - length / 2
-                g.baseStart = ((length - g.baseLength) / 2).rounded()
-            case .leading:
-                // Left end of a horizontal dock, top end of a vertical one (main-axis positions run downwards there).
-                start = vertical ? hi - length : lo
-                g.baseStart = 8
-            case .trailing:
-                start = vertical ? lo : hi - length
-                g.baseStart = (length - g.baseLength - 8).rounded()
-            }
-            switch d.edge {
-            case .bottom, .floating: newFrame = NSRect(x: start, y: frame.minY, width: length, height: depth).integral
-            case .top: newFrame = NSRect(x: start, y: vf.maxY - depth, width: length, height: depth).integral
-            case .left: newFrame = NSRect(x: frame.minX, y: start, width: depth, height: length).integral
-            case .right: newFrame = NSRect(x: frame.maxX - depth, y: start, width: depth, height: length).integral
-            }
-        }
-
-        state.entries = entries
-        if state.geo != g { state.geo = g }
-        if panel.frame != newFrame { panel.setFrame(newFrame, display: true) }
+        if reshuffled && !DockMotion.reduced { withAnimation(.spring(duration: 0.3, bounce: 0.1), apply) } else { apply() }
+        if panel.frame != plan.frame { panel.setFrame(plan.frame, display: true) }
+        // A display change can take the panel off screen; bring it back unless it is out for a reason.
+        if !panel.isVisible, !orderedOutForFullScreen, !isHiddenForFullScreen { panel.orderFrontRegardless() }
         // A popover whose tile is gone (removed, another profile) or whose dock moved to another edge has nothing to
         // hang from any more; left set it would keep the dock out for good.
         if let open = state.openPopover,
-           !TransientRules.popoverStillValid(open, entryIDs: entries.map(\.id)) || (lastEdge != nil && lastEdge != d.edge) {
+           !TransientRules.popoverStillValid(open, entryIDs: plan.entries.map(\.id)) || (lastEdge != nil && lastEdge != d.edge) {
             closePopover(.edited)
         }
         lastEdge = d.edge
     }
 
-    /// The most the bar gets longer while hovering anywhere along it (pointer swept across the whole bar).
-    static func maxGrowth(entries: [DockEntry], g: DockGeometry) -> CGFloat {
-        guard g.effect == .wave || g.effect == .zoom, g.magSize > g.size + 0.5, !entries.isEmpty else { return 0 }
-        let n = CGFloat(max(0, entries.count - 1))
-        var most: CGFloat = 0
-        for x in stride(from: g.baseStart, through: g.baseStart + g.baseLength, by: max(1, g.size / 8)) {
-            let lay = computeLayout(entries: entries, g: g, mag: MagState(x: x, amount: 1, inBand: true))
-            let len = zip(entries, lay.scales).reduce(0) { $0 + $1.0.baseWidth * $1.1 } + g.spacing * n + g.pad * 2
-            most = max(most, len - g.baseLength)
-        }
-        return most.rounded(.up)
+    /// The display a dock is drawn on right now (see `Displays.effectiveIndex`); nil while it has none.
+    private func screen(for d: DockConfig) -> NSScreen? {
+        let screens = NSScreen.screens
+        let infos = screens.map { DisplayInfo(uuid: Displays.uuid($0), builtin: CGDisplayIsBuiltin(Displays.displayID($0)) != 0) }
+        let mouse = NSEvent.mouseLocation
+        let pointer = screens.firstIndex { NSMouseInRect(mouse, $0.frame, false) }
+        return Displays.effectiveIndex(for: d, docks: Store.shared.config.docks, in: infos, pointer: pointer).map { screens[$0] }
     }
 
     // MARK: Floating
@@ -531,20 +479,6 @@ final class DockController: NSObject {
     /// Live position while the user drags a floating dock (saved to the config on release).
     private var livePos: FloatPos?
     private var moveStart: (mouse: NSPoint, center: NSPoint)?
-
-    /// Positions the panel so the bar sits at `pos` (fractions of the visible frame), kept fully on screen
-    /// with room above for magnified icons. Sets `g.baseStart` and returns the panel frame.
-    private func placeFloating(_ g: inout DockGeometry, at pos: FloatPos, on screen: NSScreen) -> NSRect {
-        let vf = screen.visibleFrame, frame = screen.frame, m: CGFloat = 4
-        let width = g.panelSize.width, height = g.panelSize.height
-        var barLeft = vf.minX + CGFloat(pos.x) * vf.width - g.baseLength / 2
-        barLeft = g.baseLength > vf.width - m * 2 ? vf.minX + m : min(max(barLeft, vf.minX + m), vf.maxX - m - g.baseLength)
-        var barBottom = vf.minY + CGFloat(pos.y) * vf.height
-        barBottom = min(max(barBottom, vf.minY + m), max(vf.minY + m, vf.maxY - m - g.barThickness - (g.magSize - g.size)))
-        let panelX = min(max(barLeft - (width - g.baseLength) / 2, frame.minX), frame.maxX - width)
-        g.baseStart = (barLeft - panelX).rounded()
-        return NSRect(x: panelX, y: barBottom - g.distance, width: width, height: height).integral
-    }
 
     private func beginMove() {
         guard dock.edge == .floating else { return }
@@ -555,14 +489,14 @@ final class DockController: NSObject {
 
     private func updateMove() {
         guard let start = moveStart, let screen = currentScreen else { return }
-        let vf = screen.visibleFrame
+        let vf = Displays.usableFrame(screen)
         let mouse = NSEvent.mouseLocation
         var cx = start.center.x + mouse.x - start.mouse.x
         let by = start.center.y + mouse.y - start.mouse.y
         if abs(cx - vf.midX) < 10 { cx = vf.midX }   // snap to the horizontal centre
         livePos = FloatPos(x: Double((cx - vf.minX) / max(1, vf.width)), y: Double((by - vf.minY) / max(1, vf.height)))
         var g = state.geo
-        let f = placeFloating(&g, at: livePos!, on: screen)
+        let f = DockLayout.placeFloating(&g, at: livePos!, frame: screen.frame, visible: vf)
         if g != state.geo { state.geo = g }
         if panel.frame != f { panel.setFrame(f, display: true) }
     }
@@ -571,7 +505,7 @@ final class DockController: NSObject {
         defer { moveStart = nil; livePos = nil; state.moving = false }
         guard moveStart != nil, let screen = currentScreen else { return }
         // Save what is actually on screen (after clamping).
-        let vf = screen.visibleFrame, bar = barRect()
+        let vf = Displays.usableFrame(screen), bar = barRect()
         let pos = FloatPos(x: Double((bar.midX - vf.minX) / max(1, vf.width)), y: Double((bar.minY - vf.minY) / max(1, vf.height)))
         let key = Displays.uuid(screen) ?? "default"
         Store.shared.updateDock(dockID) { $0.floatPositions[key] = pos }
@@ -613,6 +547,16 @@ final class DockController: NSObject {
         return edgeRect(from: g.distance, depth: g.barThickness, lo: r.lo, hi: r.hi)
     }
 
+    /// Where the pointer counts as on the resting bar: the bar and the gap between it and the screen edge, so a pointer
+    /// pushed against the edge (overshooting an icon, or after the dock slid in) is still on the dock. A floating dock
+    /// has no edge to push against.
+    func hitRect() -> NSRect {
+        let g = state.geo
+        guard dock.edge != .floating else { return barRect() }
+        let r = barRange()
+        return edgeRect(from: 0, depth: g.distance + g.barThickness, lo: r.lo, hi: r.hi)
+    }
+
     /// Where windows should stop for this dock: only while it is always visible at a screen edge.
     var clearanceZone: ClearanceZone? {
         let d = dock
@@ -638,7 +582,7 @@ final class DockController: NSObject {
 
     /// True when the dock is showing and the cursor is over it.
     func containsMouse(_ p: NSPoint = NSEvent.mouseLocation) -> Bool {
-        !offScreen && state.visible && (state.hovering ? expandedRect() : barRect()).contains(p)
+        !offScreen && state.visible && (state.hovering ? expandedRect() : hitRect()).contains(p)
     }
 
     /// The strip where moving the cursor magnifies icons.
@@ -674,7 +618,7 @@ final class DockController: NSObject {
         let t = thickness ?? CGFloat(max(1, d.triggerSize))
         switch d.edge {
         case .bottom, .floating: return NSRect(x: bar.minX - 20, y: sf.minY - 1, width: bar.width + 40, height: t + 1)
-        case .top: return NSRect(x: bar.minX - 20, y: screen.visibleFrame.maxY - t, width: bar.width + 40, height: t + 1)
+        case .top: return NSRect(x: bar.minX - 20, y: Displays.usableFrame(screen).maxY - t, width: bar.width + 40, height: t + 1)
         case .left: return NSRect(x: sf.minX - 1, y: bar.minY - 20, width: t + 1, height: bar.height + 40)
         case .right: return NSRect(x: sf.maxX - t, y: bar.minY - 20, width: t + 1, height: bar.height + 40)
         }
@@ -738,6 +682,9 @@ final class DockController: NSObject {
         let mouse = NSEvent.mouseLocation
         let buttons = NSEvent.pressedMouseButtons
 
+        // The menu bar hid or came back, or the macOS Dock changed size: the room along a top or side edge changed.
+        if let cur = currentScreen, cur.visibleFrame != lastVisibleFrame { relayout() }
+
         if d.screenMode == .pointer, !state.visible,
            let cur = currentScreen, !NSMouseInRect(mouse, cur.frame, false) {
             currentScreen = nil
@@ -747,17 +694,21 @@ final class DockController: NSObject {
         // A move that lost its gesture end (e.g. cancelled) still finishes when the button is released.
         if state.moving, buttons == 0 { endMove() }
 
-        // Internal drag finished? Dropping on another dock moves the item there instead of removing it.
+        // Internal drag finished? Dropping on another dock moves the item there instead of removing it. Esc cancels a
+        // drag (the button is still down then): the item stays, wherever it is let go.
+        if state.draggingID != nil, buttons != 0, CGEventSource.keyState(.combinedSessionState, key: 0x35) { dragCancelled = true }
         if let dragged = state.draggingID, buttons == 0 {
             state.draggingID = nil
-            if s.dragOutToRemove, !expandedRect().insetBy(dx: -30, dy: -50).contains(mouse),
+            let cancelled = dragCancelled
+            dragCancelled = false
+            if s.dragOutToRemove, !cancelled, !expandedRect().insetBy(dx: -30, dy: -50).contains(mouse),
                AppDelegate.shared?.dock(under: mouse, except: dockID) == nil {
                 withAnimation(.spring(duration: 0.3)) { Store.shared.remove(dragged) }
                 NSSound(named: "Pop")?.play()
             }
         }
 
-        let active = state.visible && (state.hovering ? expandedRect() : barRect()).contains(mouse)
+        let active = state.visible && (state.hovering ? expandedRect() : hitRect()).contains(mouse)
         let jiggling = JiggleMode.shared.active
         // Keyboard mode keeps the dock out (even auto-hidden) and magnifies the selected item as if the pointer were on it.
         let keyboard = state.keyboardID != nil
@@ -800,8 +751,7 @@ final class DockController: NSObject {
             if pendingTarget != want { pendingTarget = want; pendingSince = Date() }
             let delay = want ? d.showDelay : d.hideDelay
             if Date().timeIntervalSince(pendingSince ?? Date()) >= delay {
-                let speed = min(4, max(0.2, d.showAnimationSpeed))
-                withAnimation(.spring(duration: 0.3 / speed, bounce: d.showAnimation == .slide ? 0.12 : 0)) { state.visible = want }
+                withAnimation(DockMotion.showCurve(speed: d.showAnimationSpeed, slide: d.showAnimation == .slide)) { state.visible = want }
                 if want { panel.orderFrontRegardless() }
                 pendingTarget = nil
             }
@@ -811,6 +761,21 @@ final class DockController: NSObject {
 
         if active != state.hovering {
             if active { state.hovering = true } else { withAnimation(.easeOut(duration: 0.2)) { state.hovering = false } }
+        }
+        // "Display with the pointer" on a dock that stays up (always visible, or shown at the moment): it moves to the
+        // display the pointer has rested on, instead of staying behind on the first one.
+        if d.screenMode == .pointer, state.visible, !active, !busy, let cur = currentScreen,
+           !NSMouseInRect(mouse, cur.frame, false), NSScreen.screens.contains(where: { NSMouseInRect(mouse, $0.frame, false) }) {
+            let since = pointerAwaySince ?? Date()
+            pointerAwaySince = since
+            if Date().timeIntervalSince(since) > Self.pointerHopDelay {
+                pointerAwaySince = nil
+                currentScreen = nil
+                relayout()
+                return
+            }
+        } else {
+            pointerAwaySince = nil
         }
         let ignore = !(state.visible && (active || busy))
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
@@ -852,7 +817,7 @@ final class DockController: NSObject {
         // Idle stays idle: after a quiet stretch (pointer still and away from the dock, nothing pending, the wave at
         // rest) stop the frame loop. Pointer events and state changes wake it again.
         let quiet = mouse == lastMouse && buttons == 0 && lastButtons == 0 && !active && !inMotion && pendingTarget == nil
-            && magAmount == target && Date() >= peekUntil && !(edgeSince != nil && !state.visible)
+            && magAmount == target && Date() >= peekUntil && !(edgeSince != nil && !state.visible) && pointerAwaySince == nil
         lastMouse = mouse
         lastButtons = buttons
         if !quiet { quietSince = nil } else if let since = quietSince {
@@ -1097,7 +1062,9 @@ final class DockController: NSObject {
             return nil
         }
         guard settings.scrollToSwitchProfile, dock.allowProfileSwitch, Store.shared.config.profiles.count > 1 else { return e }
-        if e.phase == .began || e.phase == .mayBegin { scrollAccum = 0 }
+        // A new gesture, or a pause since the last scroll event (a wheel has no phases): start counting again.
+        if e.phase == .began || e.phase == .mayBegin || e.timestamp - lastScrollEvent > 0.5 { scrollAccum = 0 }
+        lastScrollEvent = e.timestamp
         let dx = e.scrollingDeltaX
         guard abs(dx) > abs(e.scrollingDeltaY) else { return e }
         scrollAccum += dx

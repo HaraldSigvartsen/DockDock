@@ -24,12 +24,25 @@ final class RunningApps: ObservableObject {
 
     func refresh() {
         let me = ProcessInfo.processInfo.processIdentifier
-        let list = NSWorkspace.shared.runningApplications.filter {
+        let list = RunningApps.ordered(NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != me && !$0.isTerminated && $0.bundleURL != nil
-        }
+        })
         if list.map(\.processIdentifier) != apps.map(\.processIdentifier) { apps = list }
         let f = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         if f != frontmostPID { frontmostPID = f }
+    }
+
+    /// The order of the unpinned apps in the dock: oldest launch first, new ones at the end, like the macOS Dock. (The
+    /// system's own list has no promised order, so apps could trade places whenever it was read.)
+    static func ordered(_ apps: [NSRunningApplication]) -> [NSRunningApplication] {
+        apps.sorted {
+            switch ($0.launchDate, $1.launchDate) {
+            case let (a?, b?) where a != b: return a < b
+            case (nil, _?): return false
+            case (_?, nil): return true
+            default: return $0.processIdentifier < $1.processIdentifier
+            }
+        }
     }
 
     func app(forPath path: String) -> NSRunningApplication? {

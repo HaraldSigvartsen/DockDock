@@ -205,7 +205,7 @@ struct DMLayout {
         let gap = max(1.5, CGFloat(d.distance) * scale)
         if edge == .floating {
             // Same fractions of the visible frame as the real dock: bar centre x and bottom y.
-            let f = s.screen.frame, vf = s.screen.visibleFrame, p = float ?? .standard
+            let f = s.screen.frame, vf = Displays.usableFrame(s.screen), p = float ?? .standard
             let cx = r.minX + (vf.minX - f.minX + CGFloat(p.x) * vf.width) * scale
             let bottom = r.minY + (f.maxY - (vf.minY + CGFloat(p.y) * vf.height)) * scale
             return CGRect(x: dmClamp(cx - size.width / 2, r.minX + 3, r.maxX - size.width - 3),
@@ -259,7 +259,7 @@ struct DMLayout {
         let r = s.rect
         if d.edge == .floating {
             let size = barSize(d, vertical: false, on: s)
-            let f = s.screen.frame, vf = s.screen.visibleFrame
+            let f = s.screen.frame, vf = Displays.usableFrame(s.screen)
             var x = dmClamp(drag.point.x - drag.grab.width, r.minX + 3, r.maxX - size.width - 3)
             let y = dmClamp(drag.point.y - drag.grab.height, s.top + 2, r.maxY - size.height - 2)
             // Snap to the horizontal centre, like the real dock.

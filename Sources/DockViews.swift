@@ -101,6 +101,7 @@ func computeLayout(entries: [DockEntry], g: DockGeometry, mag: MagState) -> BarL
     let hovered: Int? = mag.inBand && best <= entries[k].baseWidth / 2 + g.spacing / 2 ? k : nil
     flat.hoveredIndex = hovered
 
+    let px = max(1, g.backingScale)   // sizes snap to this display's pixel grid, so icons don't wobble
     let extra = g.magSize - g.size   // how much bigger (Wave, Zoom) or higher (Lift) the icon under the pointer gets
     guard extra > 0.01, mag.amount > 0, g.effect != .none else { return flat }
 
@@ -127,20 +128,19 @@ func computeLayout(entries: [DockEntry], g: DockGeometry, mag: MagState) -> BarL
     if g.effect == .lift {
         // Icons rise without growing, so the bar keeps its length and never moves.
         flat.lifts = entries.indices.map { i in
-            entries[i].magnifies ? (extra * weight(i) * mag.amount * 2).rounded() / 2 : 0
+            entries[i].magnifies ? (extra * weight(i) * mag.amount * px).rounded() / px : 0
         }
         return flat
     }
 
     let ratio = g.magSize / g.size
-    // Snap every magnified size to the retina pixel grid so icons don't wobble.
     let scales: [CGFloat] = entries.indices.map { i in
         guard entries[i].magnifies else { return 1 }
         let t = weight(i)
         guard t > 0 else { return 1 }
         let s = 1 + (ratio - 1) * t * mag.amount
         let w = entries[i].baseWidth
-        return ((w * s) * 2).rounded() / 2 / w
+        return ((w * s) * px).rounded() / px / w
     }
 
     // Anchor the bar by its alignment so it only grows (symmetrically when centred) and never
@@ -154,7 +154,7 @@ func computeLayout(entries: [DockEntry], g: DockGeometry, mag: MagState) -> BarL
     case .trailing: left = g.baseStart + g.baseLength - actualW
     }
     left = min(max(0, left), max(0, g.panelLength - actualW))
-    return BarLayout(scales: scales, left: (left * 2).rounded() / 2, hoveredIndex: hovered)
+    return BarLayout(scales: scales, left: (left * px).rounded() / px, hoveredIndex: hovered)
 }
 
 // MARK: - Root
@@ -175,6 +175,7 @@ struct DockRootView: View {
     @ObservedObject var state: DockState
     @ObservedObject var store = Store.shared
     @ObservedObject var jiggle = JiggleMode.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = DockEnv(dock: store.dock(state.dockID), global: store.settings)
@@ -182,7 +183,7 @@ struct DockRootView: View {
         let L = computeLayout(entries: state.entries, g: g, mag: state.mag)
         let edge = s.edge
         let floating = edge == .floating
-        let anim = s.dock.showAnimation
+        let anim = DockMotion.showAnimation(s.dock.showAnimation, reduceMotion: reduceMotion)
         // Hidden: Slide moves edge docks out past the screen edge (floating docks fade with a slight shrink),
         // Fade fades in place, Scale shrinks towards the edge while fading.
         let slidesOut = anim == .slide && !floating
@@ -219,6 +220,8 @@ struct DockRootView: View {
         .tint(s.theme.accent.color)
         .appLocaleEnvironment()
         .environment(\.dockVisible, state.visible)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(s.dock.name)
     }
 
     /// Jiggle mode's toolbar: centred above the bar (below it in a top dock); beside the top end of a vertical dock.
@@ -270,10 +273,13 @@ struct DockBar: View {
             : AnyLayout(HStackLayout(alignment: side == .bottom ? .bottom : .top, spacing: g.spacing))
         // Fixed depth: the bar's edge-side baseline never moves while icons grow or lift.
         let depth = g.crossSize + (g.magSize - g.size) + g.pad
+        // Where the hovered item's label sits along the panel, so a label never runs past the panel's (and the screen's) end.
+        let clamp = labelClamp(g)
         stack {
             ForEach(Array(state.entries.enumerated()), id: \.element.id) { i, e in
                 EntryView(entry: e, scale: i < layout.scales.count ? layout.scales[i] : 1,
                           hovered: layout.hoveredIndex == i && !state.menuOpen, state: state, settings: settings, lift: layout.lift(i))
+                    .environment(\.labelClamp, layout.hoveredIndex == i ? clamp : nil)
                     .overlay {
                         // Keyboard mode: the ring follows the selected item, lift included.
                         if state.keyboardID == e.id {
@@ -303,6 +309,16 @@ struct DockBar: View {
                 .liveContextMenu { DockMenuItems(dockID: state.dockID) }
                 .liveOnDrop(of: [.fileURL, .text], delegate: BarDropDelegate(state: state))
         }
+    }
+}
+
+extension DockBar {
+    /// Where the hovered item sits along the panel (nil when nothing is hovered).
+    fileprivate func labelClamp(_ g: DockGeometry) -> LabelClamp? {
+        guard let h = layout.hoveredIndex, h < state.entries.count, h < layout.scales.count, !state.menuOpen else { return nil }
+        var x = layout.left + g.pad
+        for j in 0..<h { x += state.entries[j].baseWidth * layout.scales[j] + g.spacing }
+        return LabelClamp(center: x + state.entries[h].baseWidth * layout.scales[h] / 2, length: g.panelLength, vertical: g.vertical)
     }
 }
 
@@ -373,6 +389,8 @@ struct EntryView: View {
         case .widget:
             WidgetTile(item: item, scale: scale, hovered: hovered, state: state, settings: settings,
                        tile: entry.tile, lift: lift)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(item.customLabel ?? item.displayName)
         }
     }
 }
@@ -386,6 +404,7 @@ struct DividerTile: View {
             .frame(width: g.vertical ? g.size : 9, height: g.vertical ? 9 : g.size)
             // The whole 9 pt strip takes clicks, so right-click and drag-out are easy to hit.
             .contentShape(Rectangle())
+            .accessibilityHidden(true)
     }
 }
 
@@ -395,20 +414,39 @@ struct HoverLabel: View {
     let edge: DockEdge
     /// Extra distance away from the edge (follows a lifted icon).
     var lift: CGFloat = 0
-    var body: some View {
-        let label = Text(text)
+    @Environment(\.labelClamp) private var clamp
+
+    @ViewBuilder private var pill: some View {
+        let core = Text(text)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.white)
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.72)))
-            .fixedSize()
+            .lineLimit(1)
+            .truncationMode(.tail)
+        // Names that would be wider than a label may be are cut short instead of running off the screen.
+        if LabelFit.textWidth(text) + LabelFit.padding > LabelFit.maxWidth {
+            core.frame(width: LabelFit.maxWidth - LabelFit.padding)
+                .padding(.horizontal, LabelFit.padding / 2).padding(.vertical, 4)
+                .background(Capsule().fill(Color.black.opacity(0.72)))
+                .fixedSize()
+        } else {
+            core.padding(.horizontal, LabelFit.padding / 2).padding(.vertical, 4)
+                .background(Capsule().fill(Color.black.opacity(0.72)))
+                .fixedSize()
+        }
+    }
+
+    var body: some View {
+        // Slid along the bar when it would hang over the end of the panel (the first and last icons of a full-width
+        // or end-aligned bar).
+        let shift = clamp.map { LabelFit.shift(center: $0.center, extent: $0.vertical ? LabelFit.height : LabelFit.pillWidth(text),
+                                               length: $0.length) } ?? 0
         Group {
             switch edge.away {
-            case .top: label.offset(y: -30 - lift)
-            case .bottom: label.offset(y: 30 + lift)
+            case .top: pill.offset(x: shift, y: -30 - lift)
+            case .bottom: pill.offset(x: shift, y: 30 + lift)
             // Beside the icon: a zero-width frame on the icon's far side, with the label hanging out of it 10 pt away.
-            case .trailing: label.frame(width: 0, alignment: .leading).offset(x: 10 + lift)
-            case .leading: label.frame(width: 0, alignment: .trailing).offset(x: -10 - lift)
+            case .trailing: pill.frame(width: 0, alignment: .leading).offset(x: 10 + lift, y: shift)
+            case .leading: pill.frame(width: 0, alignment: .trailing).offset(x: -10 - lift, y: shift)
             }
         }
         .allowsHitTesting(false)
@@ -499,13 +537,34 @@ struct AppTile: View {
             .hoverLabel(item?.customLabel ?? name, show: hovered && settings.showLabels && state.draggingID == nil,
                         edge: settings.edge, lift: lift)
             .contentShape(Rectangle())
-            .onTapGesture { open() }
+            .onTapGesture { click() }
+            .dockAccessible(name, hint: "Opens \(name). Hold Command to show it in Finder.", value: spokenState, press: open)
             .liveContextMenu { menu }
             .liveWindowPreview(app: app, hovered: hovered, edge: settings.edge.rawValue,
                                enabled: settings.global.windowPreviews, delay: settings.global.windowPreviewDelay)
     }
 
     private func open() { AppActions.openFromDock(path: path, app: app, state: state, settings: settings) }
+
+    /// Like the macOS Dock: ⌘-click shows the app in Finder, ⌥-click switches to it and hides the app you were in.
+    private func click() {
+        let mods = NSEvent.modifierFlags
+        if mods.contains(.command) {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        } else if mods.contains(.option) {
+            AppActions.openFromDock(path: path, app: app, state: state, settings: settings, hidingFront: true)
+        } else {
+            open()
+        }
+    }
+
+    /// What VoiceOver adds to the name: running, and the badge.
+    private var spokenState: String {
+        var parts: [String] = []
+        if app != nil { parts.append("running") }
+        if settings.showBadges, let b = badges.badge(forPath: path) { parts.append("badge \(b)") }
+        return parts.joined(separator: ", ")
+    }
 
     /// Laid out like the macOS Dock's menu: the app's windows (added when the menu opens, see `DockMenuWindows`),
     /// Options ▸, then Show, Close All Windows, Hide and Quit, with ⌥ turning Hide into Hide Others and Quit into
@@ -620,6 +679,7 @@ struct FolderTile: View {
                         edge: settings.edge, lift: lift)
             .contentShape(Rectangle())
             .onTapGesture { state.toggleFolder(item) }
+            .dockAccessible(item.customLabel ?? item.displayName, hint: "Folder. Opens its contents.", press: { state.toggleFolder(item) })
             .onChange(of: state.openPopover) { _, open in
                 if open == pid {
                     let l = state.folderContents[path] ?? StackListing()
@@ -672,6 +732,7 @@ struct AddButtonTile: View {
             .hoverLabel("Add Widget or App", show: hovered && settings.showLabels, edge: settings.edge)
             .contentShape(Rectangle())
             .onTapGesture { WidgetGalleryWindow.shared.show(dock: state.dockID) }
+            .dockAccessible("Add widget or app", press: { WidgetGalleryWindow.shared.show(dock: state.dockID) })
             .liveContextMenu { DockMenuItems(dockID: state.dockID) }
     }
 }
@@ -722,6 +783,7 @@ struct GripTile: View {
         .contentShape(Rectangle())
         .hoverLabel("Drag to move the dock", show: hovered && settings.showLabels && !state.moving, edge: settings.edge)
         .gesture(dockMoveGesture(state))
+        .dockAccessible("Move the dock", hint: "Drag to move this floating dock.")
         .liveContextMenu {
             Button("Reset Position") {
                 withAnimation(.spring(duration: 0.35)) { Store.shared.updateDock(state.dockID) { $0.floatPositions = [:] } }
