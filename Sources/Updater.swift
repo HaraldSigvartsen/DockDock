@@ -67,6 +67,7 @@ final class Updater: ObservableObject {
     func start() {
         guard !AppDelegate.isToolRun, timer == nil else { return }
         UpdateNotifier.shared.start()
+        Self.removeLeftovers()
         // Pretend an update is waiting, to look at the menu bar badge and menu item: DOCKDOCK_FAKE_UPDATE=9.9 open ...
         if let v = ProcessInfo.processInfo.environment["DOCKDOCK_FAKE_UPDATE"], !v.isEmpty {
             let page = URL(string: "https://github.com/\(Self.repo)/releases")!
@@ -92,6 +93,7 @@ final class Updater: ObservableObject {
     /// a check the user asked for always answers.
     func check(userInitiated: Bool) async {
         guard !AppDelegate.isToolRun, status != .checking, status != .installing else { return }
+        let before = status
         status = .checking
         do {
             let release = try await Self.fetchLatest()
@@ -110,8 +112,11 @@ final class Updater: ObservableObject {
                 await announce(release)
             }
         } catch {
-            status = .failed(error.localizedDescription)
-            if userInitiated { inform("Couldn’t check for updates", error.localizedDescription) }
+            let why = Self.friendly(error)
+            // A quiet daily check that can't reach GitHub (offline, rate limited) must not make a known update vanish
+            // from the menu bar; Check Now tells the person what went wrong.
+            if !userInitiated, case .available = before { status = before } else { status = .failed(why) }
+            if userInitiated { inform("Couldn’t check for updates", why) }
         }
     }
 
@@ -167,14 +172,22 @@ final class Updater: ObservableObject {
         status = .installing
         let target = Bundle.main.bundleURL
         do {
+            try Self.checkTarget(target)
             let (newApp, work) = try await Self.downloadAndVerify(r, replacing: target)
-            _ = try FileManager.default.replaceItemAt(target, withItemAt: newApp)
-            try? FileManager.default.removeItem(at: work)
-            Self.relaunch(target)
+            defer { try? FileManager.default.removeItem(at: work) }
+            // The old copy stays next to the new one until the new one has been checked in its final place, and comes
+            // back if that check fails.
+            try Self.swap(target: target, with: newApp, expectedVersion: r.version)
+            guard Self.relaunch(target) else {
+                status = .idle
+                inform("DockDock \(r.version) is installed", "Quit DockDock and open it again to finish the update.")
+                return
+            }
         } catch {
-            status = .failed(error.localizedDescription)
-            inform("DockDock couldn’t update", error.localizedDescription
-                   + "\n\nYou can download it from GitHub, or with Homebrew: brew upgrade --cask dockdock")
+            // Back to "update available", so Install and Relaunch is still there to try again.
+            status = .available(r)
+            inform("DockDock couldn’t update", Self.friendly(error)
+                   + "\n\nNothing was changed. Try again, download it from GitHub, or use Homebrew: brew upgrade --cask dockdock")
         }
     }
 
@@ -190,11 +203,38 @@ final class Updater: ObservableObject {
         req.setValue("DockDock/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
         let (data, resp) = try await URLSession.shared.data(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
-            throw UpdateError("GitHub answered with status \((resp as? HTTPURLResponse)?.statusCode ?? 0).")
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw UpdateError(statusMessage(code)) }
+        guard data.count < 2_000_000, (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+            throw UpdateError("GitHub’s answer couldn’t be read. Try again later.")
         }
         guard let r = parseRelease(data) else { throw UpdateError("The latest release has no DockDock download.") }
         return r
+    }
+
+    /// What a GitHub status code means to the person.
+    nonisolated static func statusMessage(_ code: Int) -> String {
+        switch code {
+        case 403, 429: return "GitHub is limiting requests right now. Try again in a while."
+        case 404: return "No DockDock release was found on GitHub."
+        case 500...599: return "GitHub is having trouble right now (status \(code)). Try again later."
+        default: return "GitHub answered with status \(code)."
+        }
+    }
+
+    /// An error as one plain sentence: offline and timeouts say so instead of the system's wording.
+    nonisolated static func friendly(_ error: Error) -> String {
+        if let e = error as? UpdateError { return e.message }
+        if let u = error as? URLError {
+            switch u.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotFindHost, .cannotConnectToHost,
+                 .dnsLookupFailed, .internationalRoamingOff:
+                return "DockDock couldn’t reach GitHub. Check your internet connection."
+            case .timedOut: return "GitHub didn’t answer in time. Try again later."
+            default: break
+            }
+        }
+        return error.localizedDescription
     }
 
     /// Reads GitHub's "latest release" JSON. The download must be the release's DockDock-<version>.zip on github.com.
@@ -238,16 +278,58 @@ final class Updater: ObservableObject {
         return text.count > 700 ? String(text.prefix(697)) + "…" : text
     }
 
+    /// Why DockDock can't replace itself where it is, or nil. A copy opened straight from a disk image, from Downloads
+    /// (macOS runs those from a temporary read-only copy, "app translocation") or from a read-only drive has nowhere to
+    /// write the new version; saying so beats failing halfway.
+    nonisolated static func installProblem(path: String, parentWritable: Bool, onReadOnlyVolume: Bool) -> String? {
+        if path.contains("/AppTranslocation/") {
+            return "macOS is running DockDock from a temporary read-only copy, because it was opened straight from Downloads or a disk image. Move DockDock to your Applications folder, open it from there, and update again."
+        }
+        if onReadOnlyVolume {
+            return "DockDock is running from a read-only disk (a disk image, probably). Drag it to your Applications folder, open that copy, and update again."
+        }
+        if !parentWritable {
+            let folder = URL(fileURLWithPath: path).deletingLastPathComponent().path
+            return "DockDock is in a folder you can’t write to (\(folder)). Move it to your Applications folder, or update with Homebrew."
+        }
+        return nil
+    }
+
+    /// The running copy must still be where it started, be DockDock, and be somewhere an update can go.
+    nonisolated static func checkTarget(_ target: URL) throws {
+        let fm = FileManager.default
+        let info = NSDictionary(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
+        guard fm.fileExists(atPath: target.path), info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier else {
+            throw UpdateError("DockDock was moved, renamed or deleted while it was running. Quit it, open it from where it is now, and update from there.")
+        }
+        let parent = target.deletingLastPathComponent()
+        let readOnly = (try? parent.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        if let problem = installProblem(path: target.path, parentWritable: fm.isWritableFile(atPath: parent.path), onReadOnlyVolume: readOnly) {
+            throw UpdateError(problem)
+        }
+    }
+
     /// Downloads, checks and unpacks the release next to `target` (same volume, so the swap is a rename).
     /// Returns the verified DockDock.app and the work folder it's in (removed once the app is moved out).
     nonisolated static func downloadAndVerify(_ r: Release, replacing target: URL) async throws -> (app: URL, work: URL) {
         let fm = FileManager.default
-        guard fm.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
-            throw UpdateError("DockDock is in a folder you can’t write to (\(target.deletingLastPathComponent().path)).")
+        let parent = target.deletingLastPathComponent()
+        guard fm.isWritableFile(atPath: parent.path) else {
+            throw UpdateError("DockDock is in a folder you can’t write to (\(parent.path)).")
         }
-        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
+        // A release is a few MB; unpacking it and keeping the old copy needs room for both.
+        if let free = (try? parent.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage,
+           free < minimumFreeBytes {
+            throw UpdateError("There isn’t enough free disk space to update (about \(minimumFreeBytes / 1_000_000) MB are needed).")
+        }
+        let work: URL
+        do { work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true) }
+        catch { throw UpdateError("DockDock couldn’t make room to unpack the update: \(error.localizedDescription)") }
         do { return (try await fetchAndCheck(r, into: work), work) } catch { try? fm.removeItem(at: work); throw error }
     }
+
+    nonisolated static let minimumFreeBytes: Int64 = 150_000_000
+    nonisolated static let maxDownloadBytes: Int64 = 400_000_000
 
     private nonisolated static func fetchAndCheck(_ r: Release, into work: URL) async throws -> URL {
         let fm = FileManager.default
@@ -255,27 +337,84 @@ final class Updater: ObservableObject {
         req.setValue("DockDock/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 120
         let (tmp, resp) = try await URLSession.shared.download(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("The download failed.") }
+        defer { try? fm.removeItem(at: tmp) }   // gone already once moved; removes a rejected download
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("The download failed. Try again later.") }
         let zip = work.appendingPathComponent("update.zip")
-        try fm.moveItem(at: tmp, to: zip)
+        let size = ((try? fm.attributesOfItem(atPath: tmp.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        // (A connection that drops mid-download makes URLSession throw; the checksum and signature catch the rest.)
+        guard size > 0, size <= maxDownloadBytes else { throw UpdateError("The download isn’t a DockDock update.") }
+        do { try fm.moveItem(at: tmp, to: zip) } catch { throw UpdateError("DockDock couldn’t save the download: \(error.localizedDescription)") }
 
         if let expected = r.sha256 {
-            let digest = SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
-            guard digest == expected else { throw UpdateError("The download doesn’t match the release’s checksum.") }
+            let digest = SHA256.hash(data: try Data(contentsOf: zip, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
+            guard digest == expected else { throw UpdateError("The download doesn’t match the release’s checksum, so it wasn’t installed. Try again.") }
         }
 
         let out = work.appendingPathComponent("unpacked")
-        try run("/usr/bin/ditto", ["-x", "-k", zip.path, out.path])
+        do { try run("/usr/bin/ditto", ["-x", "-k", zip.path, out.path]) }
+        catch { throw UpdateError("The download couldn’t be unpacked (\((error as? UpdateError)?.message ?? error.localizedDescription)). The disk may be full.") }
         let app = out.appendingPathComponent("DockDock.app")
-        guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
-              info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
-              let v = info["CFBundleShortVersionString"] as? String, v == r.version else {
+        // A symlink in place of the app would let the checks below look at one thing and install another.
+        if (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
             throw UpdateError("The download isn’t DockDock \(r.version).")
         }
+        try checkVersion(app, is: r.version)
         try verifySignature(app)
         // Downloads from this app aren't quarantined, but a zip made on another Mac could carry the flag inside.
         try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
         return app
+    }
+
+    /// The bundle at `app` is DockDock (same id as this copy) in the version we asked for.
+    nonisolated static func checkVersion(_ app: URL, is version: String) throws {
+        guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+              let v = info["CFBundleShortVersionString"] as? String, v == version else {
+            throw UpdateError("The download isn’t DockDock \(version).")
+        }
+    }
+
+    /// Puts `newApp` where `target` is. The old copy is kept (next to it, as DockDock-previous-<version>.app) until the
+    /// new one has been checked in place; if that check fails, or the swap itself does, the old one is back and nothing
+    /// has changed.
+    nonisolated static func swap(target: URL, with newApp: URL, expectedVersion: String) throws {
+        let fm = FileManager.default
+        let backup = target.deletingLastPathComponent().appendingPathComponent(previousName(currentVersion))
+        try? fm.removeItem(at: backup)   // left by an attempt that was cut off
+        do {
+            _ = try fm.replaceItemAt(target, withItemAt: newApp, backupItemName: backup.lastPathComponent,
+                                     options: [.withoutDeletingBackupItem])
+        } catch {
+            if !fm.fileExists(atPath: target.path), fm.fileExists(atPath: backup.path) { try? fm.moveItem(at: backup, to: target) }
+            throw UpdateError("The new version couldn’t be put in place (\(error.localizedDescription)).")
+        }
+        do {
+            try checkVersion(target, is: expectedVersion)
+            try verifySignature(target)
+        } catch {
+            if fm.fileExists(atPath: backup.path) {
+                try? fm.removeItem(at: target)
+                if (try? fm.moveItem(at: backup, to: target)) != nil {
+                    throw UpdateError("The new version didn’t check out after it was installed, so the old one was put back.")
+                }
+            }
+            throw UpdateError("The new version didn’t check out after it was installed. Download DockDock again from GitHub.")
+        }
+        try? fm.removeItem(at: backup)
+    }
+
+    nonisolated static func previousName(_ version: String) -> String { "DockDock-previous-\(version).app" }
+
+    /// Removes the old copy a cut-off update left next to the app.
+    nonisolated static func removeLeftovers(next to: URL = Bundle.main.bundleURL) {
+        let fm = FileManager.default
+        let dir = to.deletingLastPathComponent()
+        for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix("DockDock-previous-") && name.hasSuffix(".app") {
+            let url = dir.appendingPathComponent(name)
+            if NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier {
+                try? fm.removeItem(at: url)
+            }
+        }
     }
 
     /// The new app must be validly signed and meet the running app's designated requirement (same id, same
@@ -301,9 +440,16 @@ final class Updater: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
+        let err = Pipe()
+        p.standardError = err
+        p.standardOutput = FileHandle.nullDevice
         try p.run()
+        let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         p.waitUntilExit()
-        guard p.terminationStatus == 0 else { throw UpdateError("\(URL(fileURLWithPath: tool).lastPathComponent) failed.") }
+        guard p.terminationStatus == 0 else {
+            let why = text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)
+            throw UpdateError("\(URL(fileURLWithPath: tool).lastPathComponent) failed" + (why.isEmpty ? "" : ": \(why)"))
+        }
     }
 
     /// `DockDock --updater-dry-run <folder>`: fetches the latest release, downloads, checks and unpacks it as if
@@ -345,14 +491,16 @@ final class Updater: ObservableObject {
         }
     }
 
-    /// Opens the new copy once this one has quit.
-    private static func relaunch(_ app: URL) {
+    /// Opens the new copy once this one has quit. False (and this copy keeps running) when the helper couldn't start.
+    private static func relaunch(_ app: URL) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"",
+        // Waits for this process to end (at most a minute), then opens the app.
+        p.arguments = ["-c", "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; /usr/bin/open \"$2\"",
                        "relaunch", String(getpid()), app.path]
-        try? p.run()
+        guard (try? p.run()) != nil else { return false }
         NSApp.terminate(nil)
+        return true
     }
 }
 

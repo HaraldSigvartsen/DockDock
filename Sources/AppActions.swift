@@ -53,10 +53,12 @@ enum AppActions {
     /// Presses each window's close button. Returns false when the window list couldn't be read.
     private static func closeViaAccessibility(_ app: NSRunningApplication) -> Bool {
         let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 1)   // a hung app must not freeze the dock's menu for the default 6 s
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return false }
         for w in windows {
+            AXUIElementSetMessagingTimeout(w, 1)
             var btn: CFTypeRef?
             guard AXUIElementCopyAttributeValue(w, kAXCloseButtonAttribute as CFString, &btn) == .success,
                   let b = btn, CFGetTypeID(b) == AXUIElementGetTypeID() else { continue }

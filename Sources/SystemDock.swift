@@ -160,8 +160,9 @@ enum SystemDock {
         var saved = store.config.savedSystemDock
         if hide(RealDockDefaults(), saved: &saved) {
             store.config.savedSystemDock = saved
-            store.save()
+            store.save()   // now, not after the delay: the originals must be on disk before anything can go wrong
         }
+        SystemDockSafety.arm(saved: saved)
         startWatching()
     }
 
@@ -171,6 +172,63 @@ enum SystemDock {
         restore(RealDockDefaults(), saved: store.config.savedSystemDock)
         store.config.savedSystemDock = nil
         store.save()
+        SystemDockSafety.disarm()
+    }
+
+    // MARK: Launch
+
+    /// True when the Dock still looks hidden by us: our autohide delay or our one-point tile size is in place.
+    /// (hide() uses the same delay to tell a Dock somebody already hid.)
+    static func looksHidden(_ d: DockDefaults) -> Bool {
+        if let delay = number(d.read("autohide-delay")), delay >= 100 { return true }
+        if let tile = number(d.read("tilesize")), tile <= 2 { return true }
+        return false
+    }
+
+    /// What to put back when DockDock hid the Dock but its record of the originals is gone (a damaged config): the
+    /// keys we write are deleted, so the macOS defaults apply again.
+    static let recoveryDefaults = SavedSystemDock(autohide: false, delay: nil, noBouncing: nil, launchanim: nil, captured: 2,
+                                                  tilesize: nil, magnification: nil, showRecents: nil, showIndicators: nil)
+
+    /// What launch should do about the macOS Dock when "Replace the macOS Dock" is off. A previous run that was killed,
+    /// crashed or lost its settings can have left the Dock hidden, and then there would be no dock at all.
+    enum LaunchAction: Equatable {
+        case nothing
+        /// Our saved record exists but the Dock is no longer hidden: forget the record.
+        case forgetRecord
+        /// Put the Dock back using the saved originals.
+        case restoreSaved
+        /// Hidden by us (all our values present) and no record of the originals: use the macOS defaults.
+        case restoreDefaults
+    }
+
+    static func launchAction(replace: Bool, saved: SavedSystemDock?, _ d: DockDefaults) -> LaunchAction {
+        guard !replace else { return .nothing }
+        if saved != nil { return looksHidden(d) ? .restoreSaved : .forgetRecord }
+        return isHidden(d) ? .restoreDefaults : .nothing
+    }
+
+    /// Runs the launch check without blocking the launch (it asks `defaults` a few times) and acts on the main thread.
+    static func reconcileAtLaunch() {
+        let store = Store.shared
+        let replace = store.settings.replaceSystemDock, saved = store.config.savedSystemDock
+        DispatchQueue.global(qos: .utility).async {
+            let action = launchAction(replace: replace, saved: saved, RealDockDefaults())
+            guard action != .nothing else { return }
+            DispatchQueue.main.async {
+                guard !Store.shared.settings.replaceSystemDock else { return }   // turned on meanwhile
+                switch action {
+                case .nothing: break
+                case .forgetRecord:
+                    Store.shared.config.savedSystemDock = nil
+                    Store.shared.save()
+                case .restoreSaved:
+                    restore()
+                case .restoreDefaults:
+                    restore(RealDockDefaults(), saved: recoveryDefaults)
+                }
+            }
+        }
     }
 
     // MARK: Staying hidden
@@ -216,5 +274,81 @@ enum SystemDock {
         var err: NSDictionary?
         script?.executeAndReturnError(&err)
         SystemMonitor.shared.update()
+    }
+}
+
+// MARK: - If DockDock dies while the Dock is hidden
+
+/// With "Replace the macOS Dock" on, the macOS Dock is hidden through its preferences, which outlive us. A crash, a
+/// force quit or a kill would leave the Mac with no dock at all, and a normal quit's restore never runs. So while the
+/// Dock is hidden a tiny shell process waits on a pipe whose other end only we hold. It does nothing and costs
+/// nothing (no timer, no polling) until the pipe closes because we died; then it waits a few seconds and, unless
+/// another DockDock has taken over meanwhile (an update relaunch, a login), puts the user's Dock values back and
+/// restarts the Dock. A normal restore tells it to stand down first.
+enum SystemDockSafety {
+    /// Records what restore() would do as shell commands, so the helper does exactly the same thing.
+    final class Recorder: DockDefaults {
+        var lines: [String] = []
+        let defaultsTool: String, killallTool: String
+        init(defaultsTool: String, killallTool: String) { self.defaultsTool = defaultsTool; self.killallTool = killallTool }
+        func read(_ key: String) -> String? { nil }
+        func write(_ key: String, _ value: DockValue) {
+            switch value {
+            case .bool(let b): lines.append("\(q(defaultsTool)) write com.apple.dock \(key) -bool \(b ? "true" : "false")")
+            case .float(let d): lines.append("\(q(defaultsTool)) write com.apple.dock \(key) -float \(d)")
+            }
+        }
+        func delete(_ key: String) { lines.append("\(q(defaultsTool)) delete com.apple.dock \(key)") }
+        func restartDock() { lines.append("\(q(killallTool)) Dock") }
+    }
+
+    private static func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    /// The helper's script. `$1` is the owner file (holds the pid of the DockDock that hid the Dock), `$2` our pid.
+    static func script(saved: SavedSystemDock?, grace: Int = 8,
+                       defaultsTool: String = "/usr/bin/defaults", killallTool: String = "/usr/bin/killall") -> String {
+        let r = Recorder(defaultsTool: defaultsTool, killallTool: killallTool)
+        SystemDock.restore(r, saved: saved)
+        return """
+        trap '' HUP INT
+        IFS= read -r line
+        [ "$line" = cancel ] && exit 0
+        sleep \(max(0, grace))
+        if [ -f "$1" ]; then
+          p=$(cat "$1" 2>/dev/null)
+          if [ -n "$p" ] && [ "$p" != "$2" ] && kill -0 "$p" 2>/dev/null; then exit 0; fi
+        fi
+        \(r.lines.joined(separator: "\n"))
+        rm -f "$1"
+        """
+    }
+
+    static var ownerFile: URL { Store.supportDir.appendingPathComponent("system-dock-owner.pid") }
+    private static var helper: (process: Process, input: FileHandle)?
+
+    /// Starts the helper (once) after the Dock has been hidden. `saved` are the originals it will put back.
+    static func arm(saved: SavedSystemDock?, owner: URL = ownerFile) {
+        guard helper == nil, !AppDelegate.isToolRun else { return }
+        signal(SIGPIPE, SIG_IGN)   // writing "cancel" to a helper that is already gone must not kill us
+        try? "\(getpid())".write(to: owner, atomically: true, encoding: .utf8)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script(saved: saved), "dockdock-watchdog", owner.path, String(getpid())]
+        let pipe = Pipe()
+        p.standardInput = pipe
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return }
+        helper = (p, pipe.fileHandleForWriting)
+    }
+
+    /// Tells the helper to stand down (the Dock has been put back) and forgets the owner file.
+    static func disarm(owner: URL = ownerFile) {
+        if let h = helper {
+            try? h.input.write(contentsOf: Data("cancel\n".utf8))
+            try? h.input.close()
+            helper = nil
+        }
+        try? FileManager.default.removeItem(at: owner)
     }
 }

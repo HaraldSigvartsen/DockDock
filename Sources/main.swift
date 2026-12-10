@@ -40,14 +40,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Updater.dryRun(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             return
         }
-        // Only one instance.
-        let me = ProcessInfo.processInfo.processIdentifier
-        if !AppDelegate.isToolRun, let id = Bundle.main.bundleIdentifier,
-           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != me }) {
-            NSApp.terminate(nil)
+        // Only one instance: a second copy (another folder, `open -n`) hands over to the running one and quits, without
+        // having touched the config or the macOS Dock.
+        if !AppDelegate.isToolRun, let running = AppDelegate.otherInstance() {
+            AppDelegate.handOver(to: running)
             return
         }
         NSApp.setActivationPolicy(.accessory)
+        if !AppDelegate.isToolRun {
+            installSignalHandlers()
+            Store.shared.saveFailureHandler = { problem in DispatchQueue.main.async { AppDelegate.tellAboutSaveFailure(problem) } }
+        }
         _ = SystemMonitor.shared
         syncDocks()
         // Rebuild the set of dock panels when docks are added, removed, turned on or off.
@@ -98,7 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
-        if Store.shared.settings.replaceSystemDock { SystemDock.hide() }
+        if Store.shared.settings.replaceSystemDock {
+            SystemDock.hide()
+        } else {
+            // A run that died with the macOS Dock hidden (crash, kill, lost settings) must not leave no dock at all.
+            SystemDock.reconcileAtLaunch()
+        }
         // First launch after install: the "Get set up" card on General, in a normal window, instead of a system prompt.
         if FirstRun.consume() { DispatchQueue.main.async { self.openSettings(page: .general) } }
     }
@@ -107,6 +115,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !AppDelegate.isToolRun, !controllers.isEmpty else { return }
         if Store.shared.settings.replaceSystemDock { SystemDock.restore() }
         Store.shared.save()
+    }
+
+    // MARK: One instance, signals, save problems
+
+    /// Another running copy of this app (same bundle id), if there is one.
+    static func otherInstance() -> NSRunningApplication? {
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .first { $0.processIdentifier != me && !$0.isTerminated }
+    }
+
+    /// Opens the running copy again (it answers by opening Settings, like launching an app that's already open), then quits.
+    static func handOver(to running: NSRunningApplication) {
+        var done = false
+        func finish() { if !done { done = true; NSApp.terminate(nil) } }
+        if let url = running.bundleURL {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in DispatchQueue.main.async { finish() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }   // never linger if the answer doesn't come
+        } else {
+            running.activate()
+            finish()
+        }
+    }
+
+    private var signalSources: [DispatchSourceSignal] = []
+    private var signalled = false
+
+    /// `kill`, a closing terminal and Ctrl-C quit the normal way, so the macOS Dock comes back and the config is saved.
+    /// (A second signal while that is stuck quits at once, after putting the Dock back.)
+    private func installSignalHandlers() {
+        for sig in [SIGTERM, SIGHUP, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in
+                guard let self else { return }
+                if self.signalled {
+                    if Store.shared.settings.replaceSystemDock { SystemDock.restore() }
+                    Store.shared.save()
+                    exit(0)
+                }
+                self.signalled = true
+                NSApp.terminate(nil)
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
+    private static var toldAboutSaveFailure = false
+    /// The config can't be written (disk full, folder not writable): once per launch, say so, because everything the
+    /// person changes from here would be lost when DockDock quits.
+    static func tellAboutSaveFailure(_ problem: String) {
+        guard !toldAboutSaveFailure else { return }
+        toldAboutSaveFailure = true
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = "DockDock can’t save your settings"
+        a.informativeText = problem + " Changes you make now will be lost when DockDock quits. DockDock keeps trying; free up some space or fix the folder and it saves by itself."
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

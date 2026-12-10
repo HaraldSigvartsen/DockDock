@@ -385,6 +385,7 @@ enum SelfTest {
             SelfTestProfileStrip.run(check)
             SelfTestRecents.run(check)
             SelfTestSystemDock.run(check)
+            SelfTestRobustness.run(check)
             SelfTestGallery.run(check)
             SelfTestSettings.run(check)
             SelfTestFullScreen.run(check)

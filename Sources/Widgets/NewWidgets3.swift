@@ -374,7 +374,7 @@ final class NWGeneratorModel: ObservableObject {
     }
 
     func refreshPreviews(_ ctx: WidgetContext) {
-        preview = Dictionary(uniqueKeysWithValues: NWGen.kinds.map { ($0.id, make(ctx, kind: $0.id)) })
+        preview = Dictionary(NWGen.kinds.map { ($0.id, make(ctx, kind: $0.id)) }, uniquingKeysWith: { first, _ in first })
     }
 }
 

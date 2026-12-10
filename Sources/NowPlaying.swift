@@ -130,7 +130,7 @@ final class NowPlayingModel: ObservableObject {
         guard let p = track?.player ?? [Player.spotify, .music].first(where: \.isRunning), p.isRunning else { return }
         if command == "playpause", var t = track { t.playing.toggle(); track = t }   // feels instant
         queue.async {
-            _ = Self.run("if application id \"\(p.bundleID)\" is running then tell application id \"\(p.bundleID)\" to \(command)")
+            _ = Self.run("with timeout of 3 seconds\nif application id \"\(p.bundleID)\" is running then tell application id \"\(p.bundleID)\" to \(command)\nend timeout")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.poll() }
         }
     }
@@ -149,17 +149,21 @@ final class NowPlayingModel: ObservableObject {
 
     private static func read(_ p: Player) -> Track? {
         let extra = p == .spotify ? " & sep & (artwork url of trk)" : ""
+        // `with timeout`: a player that is busy or hung gives up after 3 s instead of the 2-minute default, which
+        // would hold up this queue (and every play/pause click queued behind it).
         let src = """
-        if application id "\(p.bundleID)" is running then
-            set sep to character id 31
-            tell application id "\(p.bundleID)"
-                set playerState to player state as string
-                if playerState is "stopped" then return ""
-                set trk to current track
-                return playerState & sep & (name of trk) & sep & (artist of trk)\(extra)
-            end tell
-        end if
-        return ""
+        with timeout of 3 seconds
+            if application id "\(p.bundleID)" is running then
+                set sep to character id 31
+                tell application id "\(p.bundleID)"
+                    set playerState to player state as string
+                    if playerState is "stopped" then return ""
+                    set trk to current track
+                    return playerState & sep & (name of trk) & sep & (artist of trk)\(extra)
+                end tell
+            end if
+            return ""
+        end timeout
         """
         guard let r = run(src)?.stringValue, !r.isEmpty else { return nil }
         let parts = r.components(separatedBy: sep)

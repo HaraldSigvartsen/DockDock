@@ -146,8 +146,9 @@ struct JiggleItem: ViewModifier {
 
     private var seed: Int {
         switch role {
-        case .pinned(let item): return abs(item.id.hashValue)
-        case .running(let path): return abs(path.hashValue)
+        // `& Int.max`, not abs(): abs(Int.min) traps.
+        case .pinned(let item): return item.id.hashValue & Int.max
+        case .running(let path): return path.hashValue & Int.max
         }
     }
 

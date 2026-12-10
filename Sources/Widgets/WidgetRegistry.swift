@@ -63,7 +63,7 @@ enum WidgetRegistry {
         WidgetSpec(raw: "speedTest", title: "Internet Speed", symbol: "gauge.with.dots.needle.67percent", category: "Mac", widthFactor: SpeedTestWidget.widthFactor),
     ] + NewWidgets.specs   // NewWidgets*.swift
 
-    private static let byRaw: [String: WidgetSpec] = Dictionary(uniqueKeysWithValues: specs.map { ($0.raw, $0) })
+    private static let byRaw: [String: WidgetSpec] = Dictionary(specs.map { ($0.raw, $0) }, uniquingKeysWith: { first, _ in first })   // a duplicate raw name must not trap at launch
     static func spec(_ raw: String) -> WidgetSpec? { byRaw[raw] }
     static func has(_ raw: String) -> Bool { byRaw[raw] != nil }
 

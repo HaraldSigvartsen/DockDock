@@ -114,6 +114,8 @@ struct DockItem: Codable, Identifiable, Hashable {
     var stackStyle: StackStyle?
     var stackSort: StackSort?
 
+    enum CodingKeys: String, CodingKey { case id, kind, path, widget, config, stackStyle, stackSort }
+
     static func app(_ path: String) -> DockItem { DockItem(kind: .app, path: path) }
     static func folder(_ path: String) -> DockItem { DockItem(kind: .folder, path: path) }
     static func widget(_ w: WidgetKind) -> DockItem { DockItem(kind: .widget, widget: w) }
@@ -154,6 +156,32 @@ struct Profile: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var items: [DockItem]
+    enum CodingKeys: String, CodingKey { case id, name, items }
+}
+
+// Tolerant decoding for the file: an item this version can't read (a widget or kind from a newer release) is left
+// out instead of failing the whole config, a missing id is made up, and wrong-typed optional fields count as unset.
+extension DockItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(DockItemKind.self, forKey: .kind)
+        self.init(kind: kind)
+        id = c.lenient(.id, UUID())
+        path = c.lenient(.path, nil)
+        // A widget item whose widget this version doesn't know can't be shown: it is dropped (and the file backed up).
+        widget = kind == .widget ? try c.decode(WidgetKind.self, forKey: .widget) : c.lenient(.widget, nil)
+        config = c.lenient(.config, nil)
+        stackStyle = c.lenient(.stackStyle, nil)
+        stackSort = c.lenient(.stackSort, nil)
+    }
+}
+
+extension Profile {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: c.lenient(.name, "Profile"), items: c.lossyArray(.items, []))
+        id = c.lenient(.id, UUID())
+    }
 }
 
 
@@ -454,7 +482,7 @@ struct DockConfig: Codable, Equatable, Identifiable {
     // so the old settings decode straight into the first dock during migration.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? d }
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { c.lenient(k, d) }
         let d = DockConfig()
         id = v(.id, d.id); name = v(.name, d.name); enabled = v(.enabled, d.enabled)
         profileID = v(.profileID, d.profileID); allowProfileSwitch = v(.allowProfileSwitch, d.allowProfileSwitch)
@@ -576,9 +604,9 @@ struct DockSettings: Codable, Equatable {
     // Tolerant decoding: missing keys keep their default, so new settings never wipe the config.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? d }
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { c.lenient(k, d) }
         let d = DockSettings()
-        customThemes = v(.customThemes, d.customThemes)
+        customThemes = c.lossyArray(.customThemes, d.customThemes)
         clickActiveToHide = v(.clickActiveToHide, d.clickActiveToHide)
         showProfileSwitcher = v(.showProfileSwitcher, d.showProfileSwitcher)
         scrollToSwitchProfile = v(.scrollToSwitchProfile, d.scrollToSwitchProfile)
@@ -588,7 +616,7 @@ struct DockSettings: Codable, Equatable {
         showBadges = v(.showBadges, d.showBadges); peekOnBadge = v(.peekOnBadge, d.peekOnBadge)
         showDocksInFullScreen = v(.showDocksInFullScreen, d.showDocksInFullScreen)
         showMenuBarIcon = v(.showMenuBarIcon, d.showMenuBarIcon)
-        appMenu = v(.appMenu, d.appMenu)
+        appMenu = c.lossyArray(.appMenu, d.appMenu)
         windowPreviews = v(.windowPreviews, d.windowPreviews)
         windowPreviewDelay = v(.windowPreviewDelay, d.windowPreviewDelay)
         windowLayout = v(.windowLayout, d.windowLayout)
@@ -631,10 +659,13 @@ struct Config: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        profiles = try c.decode([Profile].self, forKey: .profiles)
-        settings = (try? c.decodeIfPresent(DockSettings.self, forKey: .settings)) ?? DockSettings()
-        savedSystemDock = try? c.decodeIfPresent(SavedSystemDock.self, forKey: .savedSystemDock)
-        if let d = try? c.decodeIfPresent([DockConfig].self, forKey: .docks), !d.isEmpty {
+        // Lenient everywhere: one unreadable profile, item or dock is dropped (and counted, so the file is backed up
+        // before it is rewritten) instead of failing the whole config.
+        profiles = c.lossyArray(.profiles, [])
+        settings = c.lenient(.settings, DockSettings())
+        savedSystemDock = c.lenient(.savedSystemDock, nil)
+        let d = c.lossyArray(.docks, [DockConfig]())
+        if !d.isEmpty {
             docks = d
         } else {
             // Single-dock config: its placement/appearance lived in `settings` and the
@@ -656,20 +687,35 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var config: Config {
-        didSet { scheduleSave() }
+        didSet {
+            // Everything below indexes docks[0] and profiles[0]: no assignment may leave either list empty.
+            if config.docks.isEmpty || config.profiles.isEmpty { config = Store.normalized(config) }
+            scheduleSave()
+        }
     }
 
     private var saveWork: DispatchWorkItem?
+    /// When the first change that has not been written yet happened: a steady stream of changes (a slider drag) still saves every few seconds.
+    private var pendingSince: Date?
+    /// What is on disk, so an unchanged config (every quit) writes nothing.
+    private var lastWritten: Data?
+    private let ioLock = NSLock()
+    /// Why the last save failed (disk full, folder not writable …); nil while saving works.
+    @Published private(set) var saveFailure: String?
+    /// Told once per launch when saving fails, so the person knows changes would be lost (main.swift shows it).
+    var saveFailureHandler: ((String) -> Void)?
+    private var toldAboutFailure = false
 
     /// `DOCKDOCK_SUPPORT_DIR` (or the older `HAVN_SUPPORT_DIR`) lets a test run use its own config folder.
-    static var supportDir: URL {
+    static let supportDir: URL = {
         let env = ProcessInfo.processInfo.environment
         let fm = FileManager.default
         let dir: URL
         if let custom = [env["DOCKDOCK_SUPPORT_DIR"], env["HAVN_SUPPORT_DIR"]].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
-            dir = URL(fileURLWithPath: custom, isDirectory: true)
+            dir = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
         } else {
-            let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
             dir = base.appendingPathComponent("DockDock", isDirectory: true)
             // Migrate data from the app's previous name (Havn) once: the config and the Note widget's notes.
             // The old folder is left in place as a backup.
@@ -684,74 +730,31 @@ final class Store: ObservableObject {
         }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
-    }
+    }()
     static var configURL: URL { supportDir.appendingPathComponent("config.json") }
 
     private init() {
-        var migrated = false
-        var revised = false
-        if let data = try? Data(contentsOf: Store.configURL),
-           let cfg = try? JSONDecoder().decode(Config.self, from: data), !cfg.profiles.isEmpty {
-            config = Store.normalized(cfg)
-            migrated = cfg.migratedFromSingleDock
-            if config.settings.uiRevision < 1 {
-                // 1.4: settings and widgets moved from the + button to the menu bar icon.
-                config.settings.showMenuBarIcon = true
-                for i in config.docks.indices { config.docks[i].showAddButton = false }
-            }
-            if config.settings.uiRevision < 2 {
-                // 2.0 (DockDock): the default names the app created in Norwegian become English.
-                let names = ["Hoved": "Main", "Fokus": "Focus", "Hoveddock": "Main Dock"]
-                for i in config.profiles.indices { if let n = names[config.profiles[i].name] { config.profiles[i].name = n } }
-                for i in config.docks.indices { if let n = names[config.docks[i].name] { config.docks[i].name = n } }
-                // Edited copies of built-in themes keep their own name, e.g. "Midnatt (endret)".
-                let themeWords = ["Midnatt": "Midnight", "Solnedgang": "Sunset", "Papir": "Paper",
-                                  "Gjennomsiktig": "Transparent", "Monokrom": "Monochrome", "Frost lys": "Frost Light",
-                                  "Frost mørk": "Frost Dark", "Flytende glass": "Liquid Glass", "Mitt tema": "Custom Theme",
-                                  " (endret)": " (edited)"]
-                func english(_ name: String) -> String {
-                    themeWords.reduce(name) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
-                }
-                for i in config.docks.indices { config.docks[i].theme.name = english(config.docks[i].theme.name) }
-                for i in config.settings.customThemes.indices {
-                    config.settings.customThemes[i].name = english(config.settings.customThemes[i].name)
-                }
-            }
-            if config.settings.uiRevision < 3 {
-                // 2.1: the profile buttons above the Dock are hidden; the switch in Settings brings them back.
-                config.settings.showProfileSwitcher = false
-            }
-            if config.settings.uiRevision < DockSettings.currentRevision {
-                config.settings.uiRevision = DockSettings.currentRevision
-                revised = true
-            }
-        } else {
-            if FileManager.default.fileExists(atPath: Store.configURL.path) {
-                try? FileManager.default.moveItem(at: Store.configURL,
-                    to: Store.supportDir.appendingPathComponent("config-backup-\(Int(Date().timeIntervalSince1970)).json"))
-            }
-            config = Store.defaultConfig()
-        }
-        if migrated {
-            // Keep the old single-dock file next to the new one, then write the new format right away.
-            let backup = Store.supportDir.appendingPathComponent("config-before-docks.json")
-            if !FileManager.default.fileExists(atPath: backup.path) {
-                try? FileManager.default.copyItem(at: Store.configURL, to: backup)
-            }
-            save()
-        } else if revised {
-            save()
-        }
+        let loaded = Store.loadConfig(at: Store.configURL)
+        config = loaded.config
+        if loaded.needsSave { save() }
     }
 
-    /// Makes sure there is at least one enabled dock and every dock points at an existing profile.
+    /// Fills in what a file may lack or get wrong, so nothing downstream has to cope with it: at least one enabled dock,
+    /// at least one profile, every dock on an existing profile, unique ids, names of sane length, numbers inside the
+    /// range the Settings sliders offer (a hand-edited or damaged file can't make an invisible, enormous or NaN-sized bar).
     static func normalized(_ cfg: Config) -> Config {
         var c = cfg
+        if c.profiles.isEmpty {
+            let finder = "/System/Library/CoreServices/Finder.app"
+            c.profiles = [Profile(name: "Main", items: [.app(finder)])]
+        }
         if c.docks.isEmpty {
             var d = DockConfig()
             d.name = "Main Dock"
             c.docks = [d]
         }
+        c.makeIDsUnique()
+        c.clampValues()
         for i in c.docks.indices where !c.profiles.contains(where: { $0.id == c.docks[i].profileID }) {
             c.docks[i].profileID = c.profiles[0].id
         }
@@ -759,25 +762,119 @@ final class Store: ObservableObject {
         return c
     }
 
+    /// Changes older configs need once, when a release moved a default (see `DockSettings.currentRevision`).
+    /// True when it changed anything.
+    static func applyRevisions(_ config: inout Config) -> Bool {
+        if config.settings.uiRevision < 1 {
+            // 1.4: settings and widgets moved from the + button to the menu bar icon.
+            config.settings.showMenuBarIcon = true
+            for i in config.docks.indices { config.docks[i].showAddButton = false }
+        }
+        if config.settings.uiRevision < 2 {
+            // 2.0 (DockDock): the default names the app created in Norwegian become English.
+            let names = ["Hoved": "Main", "Fokus": "Focus", "Hoveddock": "Main Dock"]
+            for i in config.profiles.indices { if let n = names[config.profiles[i].name] { config.profiles[i].name = n } }
+            for i in config.docks.indices { if let n = names[config.docks[i].name] { config.docks[i].name = n } }
+            // Edited copies of built-in themes keep their own name, e.g. "Midnatt (endret)".
+            let themeWords = ["Midnatt": "Midnight", "Solnedgang": "Sunset", "Papir": "Paper",
+                              "Gjennomsiktig": "Transparent", "Monokrom": "Monochrome", "Frost lys": "Frost Light",
+                              "Frost mørk": "Frost Dark", "Flytende glass": "Liquid Glass", "Mitt tema": "Custom Theme",
+                              " (endret)": " (edited)"]
+            func english(_ name: String) -> String {
+                themeWords.reduce(name) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
+            }
+            for i in config.docks.indices { config.docks[i].theme.name = english(config.docks[i].theme.name) }
+            for i in config.settings.customThemes.indices {
+                config.settings.customThemes[i].name = english(config.settings.customThemes[i].name)
+            }
+        }
+        if config.settings.uiRevision < 3 {
+            // 2.1: the profile buttons above the Dock are hidden; the switch in Settings brings them back.
+            config.settings.showProfileSwitcher = false
+        }
+        guard config.settings.uiRevision < DockSettings.currentRevision else { return false }
+        config.settings.uiRevision = DockSettings.currentRevision
+        return true
+    }
+
+    /// Reads config.json. Whatever is wrong with it, this returns a usable config, and the file as it was is kept as
+    /// `config.json.bak-<date>` before anything rewrites it (damaged, partly unreadable, from a newer version, or
+    /// about to be migrated).
+    static func loadConfig(at url: URL, now: Date = Date()) -> ConfigLoad {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return ConfigLoad(config: defaultConfig(), needsSave: false, outcome: .fresh) }
+        let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        if size > ConfigFiles.maxBytes {
+            ConfigFiles.backUp(url, move: true, now: now)
+            return ConfigLoad(config: defaultConfig(), needsSave: true, outcome: .replaced("it was far too large"))
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            if ConfigFiles.backUp(url, now: now) == nil { ConfigFiles.backUp(url, move: true, now: now) }
+            return ConfigLoad(config: defaultConfig(), needsSave: true, outcome: .replaced("it couldn't be read"))
+        }
+        if data.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) {
+            return ConfigLoad(config: defaultConfig(), needsSave: true, outcome: .replaced("it was empty"))
+        }
+        let (decoded, issues) = DecodeIssues.measure { try? JSONDecoder().decode(Config.self, from: data) }
+        guard var cfg = decoded else {
+            ConfigFiles.backUp(url, now: now)
+            return ConfigLoad(config: defaultConfig(), needsSave: true, outcome: .replaced("it wasn't valid"))
+        }
+        var lossy = issues > 0
+        if cfg.profiles.isEmpty { cfg.profiles = defaultConfig().profiles; lossy = true }
+        let migrated = cfg.migratedFromSingleDock
+        var out = normalized(cfg)
+        let revised = applyRevisions(&out)
+        if lossy || migrated || revised { ConfigFiles.backUp(url, now: now) }
+        if migrated {
+            // Keep the old single-dock file next to the new one, then write the new format right away.
+            let old = url.deletingLastPathComponent().appendingPathComponent("config-before-docks.json")
+            if !fm.fileExists(atPath: old.path) { try? fm.copyItem(at: url, to: old) }
+        }
+        return ConfigLoad(config: out, needsSave: lossy || migrated || revised, outcome: lossy ? .repaired : .loaded)
+    }
+
     var settings: DockSettings {
         get { config.settings }
         set { config.settings = newValue }
     }
 
-    func save() {
-        saveWork?.cancel()
+    static func encode(_ c: Config) -> Data? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(config) {
-            try? data.write(to: Store.configURL, options: .atomic)
+        return try? enc.encode(c)
+    }
+
+    /// Writes the config now (also when a change is still waiting out its delay). Safe from any path: one write at a
+    /// time, the file is replaced atomically (a crash or a full disk leaves the old one), and an unchanged config
+    /// writes nothing.
+    func save() {
+        saveWork?.cancel()
+        saveWork = nil
+        pendingSince = nil
+        guard let data = Store.encode(config) else { return }
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        let url = Store.configURL
+        if data == lastWritten, FileManager.default.fileExists(atPath: url.path) { return }
+        if let problem = ConfigFiles.write(data, to: url) {
+            if saveFailure != problem { saveFailure = problem }
+            if !toldAboutFailure { toldAboutFailure = true; saveFailureHandler?(problem) }
+            scheduleSave(after: 60)   // keeps trying: the disk may free up, the folder may come back
+        } else {
+            lastWritten = data
+            if saveFailure != nil { saveFailure = nil }
         }
     }
 
-    private func scheduleSave() {
+    private func scheduleSave(after delay: TimeInterval = 0.6) {
+        if pendingSince == nil { pendingSince = Date() }
         saveWork?.cancel()
+        // Changes that keep coming (a slider drag) still reach the disk every few seconds.
+        let overdue = pendingSince.map { Date().timeIntervalSince($0) > 5 } ?? false
         let w = DispatchWorkItem { [weak self] in self?.save() }
         saveWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (overdue ? 0 : delay), execute: w)
     }
 
     // MARK: Docks
@@ -1056,7 +1153,8 @@ final class Store: ObservableObject {
         let finder = "/System/Library/CoreServices/Finder.app"
         if !apps.contains(where: { $0.path == finder }) { apps.insert(.app(finder), at: 0) }
 
-        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path
+        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path
+            ?? NSHomeDirectory() + "/Downloads"
         var main = apps
         main += [.separator, .widget(.clock), .widget(.date), .widget(.stats), .widget(.battery),
                  .separator, .folder(downloads), .widget(.trash)]

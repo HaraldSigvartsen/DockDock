@@ -181,7 +181,7 @@ final class Pomodoro: ObservableObject {
     /// Twice a second while a dock shows; while every dock is hidden it only wakes up once, when the session ends.
     private var ticker: DeadlineTicker?
 
-    var progress: Double { 1 - remaining / duration }
+    var progress: Double { duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0 }
 
     func toggle() { running ? pause() : start() }
 
@@ -249,9 +249,11 @@ final class HotKeys {
     }
 
     func register(id: UInt32, keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
+        // UInt32(-1) would trap: a damaged config must not be able to crash the launch.
+        guard let key = UInt32(exactly: keyCode), let mods = UInt32(exactly: modifiers) else { return }
         install()
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers),
+        let status = RegisterEventHotKey(key, mods,
                                          EventHotKeyID(signature: OSType(0x4841_564E), id: id),
                                          GetApplicationEventTarget(), 0, &ref)
         if status == noErr, let ref { refs.append(ref); handlers[id] = action }
@@ -303,10 +305,14 @@ final class BadgeMonitor: ObservableObject {
             return
         }
         let app = AXUIElementCreateApplication(dock.processIdentifier)
+        // The Dock restarts when we hide it or change its settings; a hung Dock must not stall the main thread for the default 6 s.
+        AXUIElementSetMessagingTimeout(app, 0.4)
         var result: [String: String] = [:]
         for child in (attr(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+            AXUIElementSetMessagingTimeout(child, 0.4)
             guard (attr(child, kAXRoleAttribute) as? String) == kAXListRole else { continue }
             for item in (attr(child, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+                AXUIElementSetMessagingTimeout(item, 0.4)
                 guard let label = attr(item, "AXStatusLabel") as? String, !label.isEmpty,
                       let u = attr(item, kAXURLAttribute), CFGetTypeID(u) == CFURLGetTypeID() else { continue }
                 let url = (u as! CFURL) as URL

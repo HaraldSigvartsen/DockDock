@@ -105,7 +105,7 @@
 | **Keyboard access** | <kbd>⌃⌥D</kbd> puts the keyboard on a dock. Arrows move along it, <kbd>Return</kbd> opens, <kbd>↑</kbd> opens the menu, and typing a name jumps to it. The shortcut can be changed in Settings. |
 | **Hide when a window covers it** | A visibility mode per dock. The dock stays up until a window reaches it, then slides away and comes back after the window has moved off. |
 | **Badges** | Badges from your apps show up on their icons. |
-| **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock (auto-hide, no bouncing, smallest size, so only a sliver shows in Mission Control) and brings everything back when you turn the option off or quit. |
+| **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock (auto-hide, no bouncing, smallest size, so only a sliver shows in Mission Control) and brings everything back when you turn the option off or quit, and a tiny idle helper puts it back a few seconds after a crash or force quit. |
 
 </details>
 
@@ -307,7 +307,7 @@ To publish a release, raise `CFBundleShortVersionString` in `Resources/Info.plis
 
 - `Sources/` holds the app. `Sources/Widgets/` holds the add-on widgets, registered in `Sources/Widgets/WidgetRegistry.swift`.
 - `Tools/make_icon.swift` draws the app icon during the build.
-- Settings are stored in `~/Library/Application Support/DockDock/config.json`.
+- Settings are stored in `~/Library/Application Support/DockDock/config.json`; before DockDock rewrites a file it could only partly read (or migrates one) it keeps the original next to it as `config.json.bak-<date>`.
 - **Self-test.** Runs the dock, profile, layout and widget checks against a throwaway settings folder, prints each result and exits with 0 or 1. It never changes the macOS Dock.
 
   ```bash
