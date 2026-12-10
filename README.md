@@ -99,7 +99,7 @@
 | **Profiles** | Switch what a dock shows (Work, Focus, Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
 | **Magnification** | Choose a wave, zoom or lift effect and set its width and speed. The dock grows around a fixed centre, so it never slides away from your pointer. |
 | **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock. Or use the Content page and the map on the Docks page in Settings. |
-| **Windows stay clear** | While a dock is always visible at a screen edge, windows you maximise or snap to that edge end just before it. A dock that only shows on hover leaves the whole screen to your windows. |
+| **Windows stay clear** | While a dock is always visible at a screen edge, no ordinary window rests behind it: maximised and snapped windows end just before it, new, restored or dragged windows are slid up out of it. A dock that only shows on hover leaves the whole screen to your windows. |
 | **Full screen** | A display showing a full-screen app (native, Split View, a game or video player's own full screen) has no dock at all. Turn on Show Docks in full screen to let it slide in when the pointer rests at the edge. |
 | **Folders as stacks** | A folder opens as a fan (bottom dock), a grid or a list, or Automatic. Sort by name, date or kind. Each folder remembers its own choices. |
 | **Keyboard access** | <kbd>⌃⌥D</kbd> puts the keyboard on a dock. Arrows move along it, <kbd>Return</kbd> opens, <kbd>↑</kbd> opens the menu, and typing a name jumps to it. The shortcut can be changed in Settings. |

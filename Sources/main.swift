@@ -397,6 +397,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
+        // Hold ⌥: a plain-text report for when a window ends up under the dock (see WindowClearance.swift).
+        let report = NSMenuItem(title: "Copy Window Clearance Report", action: #selector(copyClearanceReportAction), keyEquivalent: "")
+        report.target = self
+        report.isAlternate = true
+        report.keyEquivalentModifierMask = .option
+        menu.addItem(report)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -484,6 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if on && store.enabledDockCount <= 1 { return }
         store.updateDock(id) { $0.enabled = !on }
     }
+    @objc func copyClearanceReportAction() { WindowClearance.shared.copyReport() }
     @objc func checkForUpdatesAction() { Task { await Updater.shared.check(userInitiated: true) } }
 
     @objc private func openSettingsAction() { openSettings() }

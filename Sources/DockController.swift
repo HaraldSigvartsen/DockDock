@@ -588,16 +588,7 @@ final class DockController: NSObject {
         let d = dock
         guard d.keepWindowsClear, d.effectiveVisibility == .always, d.edge != .floating, !offScreen,
               let screen = currentScreen else { return nil }
-        let bar = barRect(), gap = WindowClearanceMath.gap
-        let boundary: CGFloat
-        switch d.edge {
-        case .bottom: boundary = bar.maxY + gap
-        case .top: boundary = bar.minY - gap
-        case .left: boundary = bar.maxX + gap
-        case .right: boundary = bar.minX - gap
-        case .floating: return nil
-        }
-        return ClearanceZone(screen: screen.frame, visible: screen.visibleFrame, edge: d.edge, boundary: boundary)
+        return ClearanceZone.reserving(bar: barRect(), edge: d.edge, screen: screen.frame, visible: screen.visibleFrame)
     }
 
     /// The profile buttons can appear over this dock (the same test DockRoot uses, minus the hover state).

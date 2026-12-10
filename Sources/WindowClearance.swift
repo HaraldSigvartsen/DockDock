@@ -2,14 +2,31 @@ import AppKit
 import ApplicationServices
 import os
 
-private let clearanceLog = Logger(subsystem: "app.dockdock.mac", category: "windows")
+/// Every decision of the window clearance is logged here, so a report of "a window is under the dock" can be
+/// diagnosed with:
+///   log show --last 10m --info --debug --predicate 'subsystem == "app.dockdock.mac" AND category == "clearance"'
+/// Window titles are never logged. The same lines are in the menu bar menu's "Copy Window Clearance Report" (hold ⌥).
+private let clearanceLog = Logger(subsystem: "app.dockdock.mac", category: "clearance")
 
 // MARK: - Keep windows clear of always-visible docks
 //
 // The macOS Dock takes its strip out of `NSScreen.visibleFrame`, so maximised, filled and snapped windows
-// (macOS tiling, Rectangle, Vorssaint …) end just above it. A third-party dock can't change visibleFrame,
-// so DockDock does what taskbar apps do: when a window of the frontmost app is moved or resized so that it
-// reaches the screen edge under an always-visible dock, its edge is pulled back to just before the dock.
+// (macOS tiling, Rectangle, Vorssaint …) end just above it, and apps place new windows inside it. A third-party
+// dock can't change visibleFrame, so DockDock does what taskbar apps do: any ordinary window that reaches into the
+// strip under an always-visible dock is pushed out of it.
+//   - A window that is snapped or filled to the dock's edge (maximised, a half, a quarter) is trimmed: its edge is
+//     pulled back to just before the dock, so tiles keep fitting side by side.
+//   - Any other window that overlaps the dock (placed or dragged there, or restored at login) is moved up, or
+//     trimmed when it is taller than the room above the dock.
+//   - Windows that can't be resized are only moved; sheets, palettes and full-screen windows are left alone.
+// Dragging is allowed to wander (nothing is touched while a mouse button is down); the window is put back above
+// the dock when the button comes up.
+//
+// Accessibility has no "window changed" event that every app sends, so the service does not trust one source:
+// it watches every running app (not just the frontmost one) for window events, per window as well as per app,
+// and also looks again after a mouse button comes up, after an app launches, activates or unhides, after a Space
+// or display change and after wake. After it has changed a window it reads the window back to see whether the app
+// accepted the new frame. All of it is event driven: nothing polls while Accessibility is on.
 // Uses Accessibility (which DockDock already asks for); without it nothing happens.
 
 /// Where windows stop for one always-visible edge dock, in AppKit screen coordinates.
@@ -20,6 +37,28 @@ struct ClearanceZone: Equatable {
     var edge: DockEdge
     /// The line windows end at: a y value for bottom/top docks, an x value for left/right docks.
     var boundary: CGFloat
+
+    /// The zone a dock's resting bar (AppKit screen coordinates) reserves on a display.
+    /// The whole edge is reserved, not only the stretch the bar covers: like the macOS Dock, a short or
+    /// off-centre dock keeps windows out of its entire edge, so the screen stays predictable.
+    static func reserving(bar: CGRect, edge: DockEdge, screen: CGRect, visible: CGRect) -> ClearanceZone? {
+        let gap = WindowClearanceMath.gap
+        let boundary: CGFloat
+        switch edge {
+        case .bottom: boundary = bar.maxY + gap
+        case .top: boundary = bar.minY - gap
+        case .left: boundary = bar.maxX + gap
+        case .right: boundary = bar.minX - gap
+        case .floating: return nil
+        }
+        return ClearanceZone(screen: screen, visible: visible, edge: edge, boundary: boundary)
+    }
+}
+
+/// What to do with one window: its new frame, or nil with the reason nothing changes.
+struct ClearanceDecision: Equatable {
+    var frame: CGRect?
+    var action: String
 }
 
 enum WindowClearanceMath {
@@ -27,45 +66,90 @@ enum WindowClearanceMath {
     static let gap: CGFloat = 6
     /// A window edge this close to the usable screen edge counts as filled or snapped to it.
     static let tolerance: CGFloat = 6
-    /// Windows aren't trimmed below this length (they'd become unusable); they stay as they are instead.
+    /// A snapped window isn't trimmed below this length (it is moved instead); and a screen with less room than
+    /// this above the dock is left alone.
     static let minLength: CGFloat = 160
+    private static let eps: CGFloat = 0.5
 
-    /// The frame a window should get so it ends at the dock, or nil when it should stay as it is.
-    /// Only windows that reach the dock's screen edge (filled, maximised or snapped there) are trimmed:
-    /// a window dragged partly behind the dock, or past the screen edge, keeps its place, as with the macOS Dock.
-    static func adjusted(_ w: CGRect, zones: [ClearanceZone]) -> CGRect? {
-        guard w.width > 0, w.height > 0, !w.isInfinite else { return nil }
+    /// Positions measured along the line from the dock's screen edge towards the opposite edge ("depth").
+    private struct Depths {
+        var near, far: CGFloat      // the window's edge nearest the dock, and its far edge
+        var boundary: CGFloat       // where windows have to start
+        var limit: CGFloat          // the far end of the usable area (below the menu bar, before another dock)
+        var rest: CGFloat           // where a window filled to the usable area starts
+    }
+
+    private static func depths(_ r: CGRect, _ z: ClearanceZone) -> Depths? {
+        let s = z.screen, v = z.visible
+        switch z.edge {
+        case .bottom: return Depths(near: r.minY - s.minY, far: r.maxY - s.minY, boundary: z.boundary - s.minY,
+                                    limit: v.maxY - s.minY, rest: v.minY - s.minY)
+        case .top: return Depths(near: s.maxY - r.maxY, far: s.maxY - r.minY, boundary: s.maxY - z.boundary,
+                                 limit: s.maxY - v.minY, rest: s.maxY - v.maxY)
+        case .left: return Depths(near: r.minX - s.minX, far: r.maxX - s.minX, boundary: z.boundary - s.minX,
+                                  limit: v.maxX - s.minX, rest: v.minX - s.minX)
+        case .right: return Depths(near: s.maxX - r.maxX, far: s.maxX - r.minX, boundary: s.maxX - z.boundary,
+                                   limit: s.maxX - v.minX, rest: s.maxX - v.maxX)
+        case .floating: return nil
+        }
+    }
+
+    private static func rect(near: CGFloat, far: CGFloat, like r: CGRect, _ z: ClearanceZone) -> CGRect {
+        let s = z.screen
+        switch z.edge {
+        case .bottom: return CGRect(x: r.minX, y: s.minY + near, width: r.width, height: far - near)
+        case .top: return CGRect(x: r.minX, y: s.maxY - far, width: r.width, height: far - near)
+        case .left: return CGRect(x: s.minX + near, y: r.minY, width: far - near, height: r.height)
+        case .right, .floating: return CGRect(x: s.maxX - far, y: r.minY, width: far - near, height: r.height)
+        }
+    }
+
+    /// The frame a window should get so it stays out of the docks' strips, or nil with the reason it stays.
+    /// `canResize` is false for windows that can't (or won't) change size: those are only moved.
+    static func decide(_ w: CGRect, zones: [ClearanceZone], canResize: Bool = true) -> ClearanceDecision {
+        guard w.width > 0, w.height > 0, !w.isInfinite, !w.isNull else { return ClearanceDecision(frame: nil, action: "no usable frame") }
         var r = w
-        var changed = false
-        for z in zones where z.screen.contains(CGPoint(x: w.midX, y: w.midY)) {
+        var actions: [String] = []
+        var why = "clear of the dock"
+        for z in zones where z.edge != .floating && z.screen.contains(CGPoint(x: w.midX, y: w.midY)) {
             // A window over the whole display, menu bar area included, is full screen (a borderless game or video
             // player that doesn't report AXFullScreen): leave it as it is. macOS keeps ordinary windows below the
             // menu bar.
             if w.minX <= z.screen.minX + 1, w.maxX >= z.screen.maxX - 1,
-               w.minY <= z.screen.minY + 1, w.maxY >= z.screen.maxY - 1 { return nil }
-            switch z.edge {
-            case .bottom:
-                guard r.minY < z.boundary - 0.5, r.minY >= z.screen.minY - 1, r.minY <= z.visible.minY + tolerance,
-                      r.maxY - z.boundary >= minLength else { continue }
-                r = CGRect(x: r.minX, y: z.boundary, width: r.width, height: r.maxY - z.boundary)
-            case .top:
-                guard r.maxY > z.boundary + 0.5, r.maxY <= z.screen.maxY + 1, r.maxY >= z.visible.maxY - tolerance,
-                      z.boundary - r.minY >= minLength else { continue }
-                r = CGRect(x: r.minX, y: r.minY, width: r.width, height: z.boundary - r.minY)
-            case .left:
-                guard r.minX < z.boundary - 0.5, r.minX >= z.screen.minX - 1, r.minX <= z.visible.minX + tolerance,
-                      r.maxX - z.boundary >= minLength else { continue }
-                r = CGRect(x: z.boundary, y: r.minY, width: r.maxX - z.boundary, height: r.height)
-            case .right:
-                guard r.maxX > z.boundary + 0.5, r.maxX <= z.screen.maxX + 1, r.maxX >= z.visible.maxX - tolerance,
-                      z.boundary - r.minX >= minLength else { continue }
-                r = CGRect(x: r.minX, y: r.minY, width: z.boundary - r.minX, height: r.height)
-            case .floating:
-                continue
+               w.minY <= z.screen.minY + 1, w.maxY >= z.screen.maxY - 1 {
+                return ClearanceDecision(frame: nil, action: "covers the whole display (full screen)")
             }
-            changed = true
+            guard let d = depths(r, z), d.near < d.boundary - eps else { continue }
+            let room = d.limit - d.boundary
+            guard room >= minLength else { why = "less than \(Int(minLength)) pt of room above the dock"; continue }
+            let h = d.far - d.near
+            let snapped = abs(d.near - d.rest) <= tolerance
+            let near: CGFloat, far: CGFloat, how: String
+            if canResize, snapped, d.far - d.boundary >= minLength {
+                // Filled or snapped to the dock's edge: pull that edge back, keep the other one where it is.
+                (near, far, how) = (d.boundary, d.far, "trimmed")
+            } else if h <= room + eps {
+                // Floating over the dock: slide it out, keep its size.
+                (near, far, how) = (d.boundary, d.boundary + h, "moved")
+            } else if canResize {
+                // Taller than the room above the dock: fill that room.
+                (near, far, how) = (d.boundary, min(max(d.far, d.boundary + minLength), d.limit), "trimmed")
+            } else {
+                // Can't be resized and doesn't fit: lift it as far as the top of the usable area allows.
+                let shift = min(d.boundary - d.near, d.limit - d.far)
+                guard shift > eps else { why = "can't be resized and has no room to move"; continue }
+                (near, far, how) = (d.near + shift, d.far + shift, "moved partly")
+            }
+            r = rect(near: near, far: far, like: r, z)
+            actions.append(how)
         }
-        return changed ? r : nil
+        guard r != w else { return ClearanceDecision(frame: nil, action: why) }
+        return ClearanceDecision(frame: r, action: actions.joined(separator: " + "))
+    }
+
+    /// The frame a window should get so it ends at the dock, or nil when it should stay as it is.
+    static func adjusted(_ w: CGRect, zones: [ClearanceZone], canResize: Bool = true) -> CGRect? {
+        decide(w, zones: zones, canResize: canResize).frame
     }
 
     /// Accessibility frames are top-left based with y growing down from the top of the main display.
@@ -76,54 +160,137 @@ enum WindowClearanceMath {
     static func axPosition(of r: CGRect, primaryTop: CGFloat) -> CGPoint {
         CGPoint(x: r.minX, y: primaryTop - r.maxY)
     }
+
+    /// Which windows are corrected: ordinary windows (and ones with no subrole, which some toolkits report) are
+    /// moved and trimmed, dialogs only moved; palettes, sheets and system windows are left alone.
+    enum Kind: Equatable { case standard, dialog, skip }
+    static func kind(subrole: String?) -> Kind {
+        switch subrole {
+        case nil, "AXStandardWindow", "AXUnknown", "": return .standard
+        case "AXDialog": return .dialog
+        default: return .skip
+        }
+    }
 }
 
 final class WindowClearance {
     static let shared = WindowClearance()
 
+    /// What a check needs from the main thread, read once per batch.
+    private struct Snapshot {
+        /// Zones with the display's current visible frame (the macOS Dock may have come or gone since layout),
+        /// without the displays that show a full-screen app.
+        var zones: [ClearanceZone]
+        var primaryTop: CGFloat
+    }
+
+    private struct Facts {
+        var element: AXUIElement
+        var pid: pid_t
+        var app: String
+        var subrole: String
+        var kind: WindowClearanceMath.Kind
+        var frame: CGRect
+        var axPosition: CGPoint
+        var sizeSettable: Bool
+    }
+
+    private enum Inspection {
+        case skipped(app: String, reason: String)
+        case unreadable(app: String)
+        case window(Facts)
+    }
+
+    private struct Attempt {
+        var window: AXUIElement
+        var since: Date
+        var count: Int
+        /// The app handed back a bigger size than asked for (minimum size, grid steps): only move it from now on.
+        var noResize: Bool
+    }
+
+    // Main thread.
     private var started = false
     private var zones: [ClearanceZone] = []
-    private var observer: AXObserver?
-    private var observedPID: pid_t = 0
     private var pending: [AXUIElement] = []
     private var flushItem: DispatchWorkItem?
     private var sweepItem: DispatchWorkItem?
-    private var tokens: [NSObjectProtocol] = []
+    private var frontItem: DispatchWorkItem?
+    private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+    private var mouseMonitor: Any?
     private var trustTimer: Timer?
     private var wasTrusted = false
-    /// Recent adjustments, so an app that resizes its window back can't start a tug of war.
-    private var recent: [(window: AXUIElement, at: Date, count: Int)] = []
+
+    /// Every Accessibility call runs here, so a busy app can't stall the docks.
+    private let queue = DispatchQueue(label: "DockDock.WindowClearance", qos: .utility)
+    private var observers: [pid_t: AXObserver] = [:]
+    private var attempts: [Attempt] = []
+
+    private let journalLock = NSLock()
+    private var journal: [String] = []
 
     private init() {}
+
+    // MARK: Start
 
     /// Starts watching windows. Never called for snapshot or self-test runs, so tests can't move real windows.
     func start() {
         guard !started else { return }
         started = true
         let wnc = NSWorkspace.shared.notificationCenter
-        tokens.append(wnc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
-                                      queue: .main) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            self?.watch(app)
-            if let app { self?.checkWindows(of: app.processIdentifier) }
-        })
+        func listen(_ center: NotificationCenter, _ name: Notification.Name, _ body: @escaping (Notification) -> Void) {
+            tokens.append((center, center.addObserver(forName: name, object: nil, queue: .main, using: body)))
+        }
+        func runningApp(_ note: Notification) -> NSRunningApplication? {
+            note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        }
+        listen(wnc, NSWorkspace.didActivateApplicationNotification) { [weak self] note in
+            guard let app = runningApp(note) else { return }
+            self?.appAppeared(app, delays: [0.05, 0.7], why: "app activated")
+        }
+        listen(wnc, NSWorkspace.didLaunchApplicationNotification) { [weak self] note in
+            guard let app = runningApp(note) else { return }
+            // Windows appear over the first seconds of a launch, and restored ones are placed late.
+            self?.appAppeared(app, delays: [0.8, 2.5, 6], why: "app launched")
+        }
+        listen(wnc, NSWorkspace.didUnhideApplicationNotification) { [weak self] note in
+            guard let app = runningApp(note) else { return }
+            self?.appAppeared(app, delays: [0.2], why: "app unhidden")
+        }
+        listen(wnc, NSWorkspace.didTerminateApplicationNotification) { [weak self] note in
+            guard let pid = runningApp(note)?.processIdentifier else { return }
+            self?.queue.async { self?.dropObserver(pid) }
+        }
+        // Windows of another Space can't be listed from here: look when it comes to the front.
+        listen(wnc, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in self?.scheduleSweep(after: 0.5, why: "Space changed") }
+        listen(wnc, NSWorkspace.didWakeNotification) { [weak self] _ in self?.scheduleSweep(after: 2, why: "wake") }
+        listen(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
+            self?.scheduleSweep(after: 1, why: "displays changed")
+        }
+        // Zoom (green button, double-click on the title bar), tiling and dragging all end with a mouse button
+        // coming up: look at the frontmost app's windows then, even if the app never announced the change.
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in self?.mouseCameUp() }
         // Accessibility can be granted while DockDock runs: start watching as soon as it is. macOS announces changes
         // to the list; while it is still off, a slow poll covers a missed announcement. Once on, nothing polls.
         wasTrusted = AXIsProcessTrusted()
-        tokens.append(DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+        listen(DistributedNotificationCenter.default(), Notification.Name("com.apple.accessibility.api")) { [weak self] _ in
             // The announcement comes slightly before the permission reads as granted.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.checkTrust() }
-        })
+        }
         armTrustPoll()
+        note("started trusted=\(wasTrusted)")
         docksChanged()
-        watchFrontmost()
-        scheduleSweep()
+        observeAll()
+        scheduleSweep(after: 0.6, why: "start")
     }
 
     private func checkTrust() {
         let trusted = AXIsProcessTrusted()
-        if trusted && !wasTrusted { observedPID = 0; watchFrontmost(); scheduleSweep() }
+        if trusted && !wasTrusted {
+            note("Accessibility granted")
+            observeAll()
+            scheduleSweep(after: 0.6, why: "Accessibility granted")
+        }
         wasTrusted = trusted
         armTrustPoll()
     }
@@ -143,40 +310,43 @@ final class WindowClearance {
         guard started, let app = AppDelegate.shared else { return }
         let new = app.orderedControllers.compactMap(\.clearanceZone)
         guard new != zones else { return }
-        let grew = new.contains { !zones.contains($0) }
         zones = new
-        if grew { scheduleSweep() }
+        note("zones: " + (new.isEmpty ? "none" : new.map(describe).joined(separator: "; ")))
+        if !new.isEmpty { scheduleSweep(after: 0.6, why: "dock changed") }
     }
 
-    // MARK: Watching the frontmost app
+    // MARK: Events (main thread)
 
-    private func watchFrontmost() { watch(NSWorkspace.shared.frontmostApplication) }
-
-    private func watch(_ app: NSRunningApplication?) {
-        guard let app, AXIsProcessTrusted() else { return }
+    private func appAppeared(_ app: NSRunningApplication, delays: [Double], why: String) {
+        guard app.activationPolicy == .regular, app.processIdentifier != getpid() else { return }
         let pid = app.processIdentifier
-        guard pid != observedPID, pid != getpid() else { return }
-        if let old = observer {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(old), .commonModes)
-            observer = nil
-        }
-        observedPID = pid
-        var obs: AXObserver?
-        guard AXObserverCreate(pid, clearanceCallback, &obs) == .success, let obs else { return }
-        let element = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(element, 0.3)
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
-        for n in [kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowCreatedNotification,
-                  kAXFocusedWindowChangedNotification, kAXWindowDeminiaturizedNotification] {
-            AXObserverAddNotification(obs, element, n as CFString, refcon)
-        }
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
-        observer = obs
+        queue.async { [weak self] in self?.observe(pid: pid, attempt: 0) }
+        recheck(pid, at: delays, why: why)
     }
 
-    fileprivate func enqueue(_ element: AXUIElement) {
+    private func mouseCameUp() {
+        guard !zones.isEmpty, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return }
+        frontItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.recheck(pid, at: [0], why: "mouse up") }
+        frontItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    func recheck(_ pid: pid_t, at delays: [Double], why: String) {
+        for d in delays {
+            queue.asyncAfter(deadline: .now() + d) { [weak self] in self?.checkWindows(of: pid, why: why) }
+        }
+    }
+
+    fileprivate func enqueue(_ element: AXUIElement, _ notification: String) {
         guard !zones.isEmpty else { return }
+        clearanceLog.debug("event \(notification, privacy: .public)")
         if !pending.contains(where: { CFEqual($0, element) }) { pending.append(element) }
+        if notification == kAXWindowCreatedNotification as String {
+            // Apps often place a new window a moment after creating it.
+            var pid: pid_t = 0
+            if AXUIElementGetPid(element, &pid) == .success { recheck(pid, at: [0.7, 2], why: "window created") }
+        }
         scheduleFlush(after: 0.08)
     }
 
@@ -192,15 +362,324 @@ final class WindowClearance {
         if NSEvent.pressedMouseButtons != 0 { scheduleFlush(after: 0.2); return }
         let list = pending
         pending.removeAll()
-        for element in list {
-            // Some apps report their application element instead of the window: check its focused window.
-            if attr(element, kAXRoleAttribute) as? String == kAXWindowRole {
-                check(element)
-            } else if let w = attr(element, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
-                check(w as! AXUIElement)
+        guard !list.isEmpty else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let snap = self.snapshot()
+            for element in list {
+                // Some apps report their application element instead of the window: check its focused window.
+                if self.attr(element, kAXRoleAttribute) as? String == kAXWindowRole {
+                    var pid: pid_t = 0
+                    if AXUIElementGetPid(element, &pid) == .success { self.registerWindow(pid, element) }
+                    self.check(element, snap, why: "window event")
+                } else if let w = self.attr(element, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+                    self.check(w as! AXUIElement, snap, why: "app event")
+                }
             }
         }
     }
+
+    private func scheduleSweep(after delay: Double, why: String) {
+        sweepItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.sweep(why) }
+        sweepItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// Every visible app's windows: after a dock appears, grows or moves, a Space or display change, or wake.
+    private func sweep(_ why: String) {
+        guard !zones.isEmpty, AXIsProcessTrusted() else {
+            clearanceLog.debug("sweep (\(why, privacy: .public)) skipped: zones=\(self.zones.count, privacy: .public) trusted=\(AXIsProcessTrusted(), privacy: .public)")
+            return
+        }
+        let me = getpid()
+        let pids = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isHidden && $0.processIdentifier != me }
+            .map(\.processIdentifier)
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.note("sweep (\(why)) over \(pids.count) apps")
+            for pid in pids { self.checkWindows(of: pid, why: "sweep: \(why)") }
+        }
+    }
+
+    // MARK: Observers (work queue)
+
+    private func observeAll() {
+        let me = getpid()
+        let pids = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != me }.map(\.processIdentifier)
+        queue.async { [weak self] in for pid in pids { self?.observe(pid: pid, attempt: 0) } }
+    }
+
+    /// One observer per app. A freshly launched app may refuse at first: ask again a few times.
+    private func observe(pid: pid_t, attempt: Int) {
+        guard AXIsProcessTrusted(), observers[pid] == nil, pid != getpid() else { return }
+        var made: AXObserver?
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        guard AXObserverCreate(pid, clearanceCallback, &made) == .success, let obs = made else {
+            retryObserve(pid, attempt, "observer not created")
+            return
+        }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        var created = false
+        for n in [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification,
+                  kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowDeminiaturizedNotification] {
+            let err = AXObserverAddNotification(obs, element, n as CFString, refcon)
+            if n == kAXWindowCreatedNotification { created = err == .success || err == .notificationAlreadyRegistered }
+        }
+        guard created else { retryObserve(pid, attempt, "window-created events refused"); return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+        observers[pid] = obs
+        clearanceLog.debug("observing \(self.appName(pid), privacy: .public) (pid \(pid, privacy: .public))")
+    }
+
+    private func retryObserve(_ pid: pid_t, _ attempt: Int, _ problem: String) {
+        let delays: [Double] = [1, 3, 8]
+        guard attempt < delays.count else { note("\(appName(pid)): gave up observing (\(problem))"); return }
+        queue.asyncAfter(deadline: .now() + delays[attempt]) { [weak self] in self?.observe(pid: pid, attempt: attempt + 1) }
+    }
+
+    private func dropObserver(_ pid: pid_t) {
+        guard let obs = observers.removeValue(forKey: pid) else { return }
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+    }
+
+    /// Not every app reports window moves on its application element: ask the window itself too.
+    private func registerWindow(_ pid: pid_t, _ win: AXUIElement) {
+        guard let obs = observers[pid] else { return }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        for n in [kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowDeminiaturizedNotification] {
+            AXObserverAddNotification(obs, win, n as CFString, refcon)
+        }
+    }
+
+    // MARK: Checking windows (work queue)
+
+    /// Main-thread facts, read once per batch. Safe to call from any thread.
+    private func snapshot() -> Snapshot {
+        Thread.isMainThread ? makeSnapshot() : DispatchQueue.main.sync { makeSnapshot() }
+    }
+
+    private func makeSnapshot() -> Snapshot {
+        let screens = NSScreen.screens
+        let live: [ClearanceZone] = zones.compactMap { z in
+            guard let s = screens.first(where: { $0.frame == z.screen }) else { return nil }
+            // Not on a display that shows a full-screen app: the docks there have stepped aside.
+            if FullScreenWatch.shared.covers(s) { return nil }
+            var z = z
+            z.visible = s.visibleFrame
+            return z
+        }
+        return Snapshot(zones: live, primaryTop: screens.first?.frame.maxY ?? 0)
+    }
+
+    private func checkWindows(of pid: pid_t, why: String) {
+        guard pid != getpid(), AXIsProcessTrusted() else { return }
+        let snap = snapshot()
+        guard !snap.zones.isEmpty else { return }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        guard let wins = attr(app, kAXWindowsAttribute) as? [AXUIElement] else {
+            clearanceLog.debug("\(self.appName(pid), privacy: .public): no window list (\(why, privacy: .public))")
+            return
+        }
+        for w in wins {
+            registerWindow(pid, w)
+            check(w, snap, why: why)
+        }
+    }
+
+    private func inspect(_ win: AXUIElement, primaryTop top: CGFloat) -> Inspection {
+        AXUIElementSetMessagingTimeout(win, 0.3)
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(win, &pid) == .success else { return .skipped(app: "?", reason: "no process") }
+        let app = appName(pid)
+        guard attr(win, kAXRoleAttribute) as? String == kAXWindowRole else { return .skipped(app: app, reason: "not a window") }
+        let subrole = attr(win, kAXSubroleAttribute) as? String
+        let kind = WindowClearanceMath.kind(subrole: subrole)
+        guard kind != .skip else { return .skipped(app: app, reason: "subrole \(subrole ?? "-")") }
+        if (attr(win, "AXFullScreen") as? Bool) == true { return .skipped(app: app, reason: "full screen") }
+        if (attr(win, kAXMinimizedAttribute) as? Bool) == true { return .skipped(app: app, reason: "minimised") }
+        guard let pos = point(win), let size = size(win) else { return .unreadable(app: app) }
+        var settable: DarwinBoolean = false
+        let canSize = AXUIElementIsAttributeSettable(win, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
+        return .window(Facts(element: win, pid: pid, app: app, subrole: subrole ?? "-", kind: kind,
+                             frame: WindowClearanceMath.appKitFrame(axPosition: pos, size: size, primaryTop: top),
+                             axPosition: pos, sizeSettable: canSize))
+    }
+
+    private func check(_ win: AXUIElement, _ snap: Snapshot, why: String, retry: Bool = true) {
+        guard !snap.zones.isEmpty, AXIsProcessTrusted() else { return }
+        switch inspect(win, primaryTop: snap.primaryTop) {
+        case .skipped(let app, let reason):
+            clearanceLog.debug("\(app, privacy: .public) window skipped: \(reason, privacy: .public)")
+        case .unreadable(let app):
+            note("\(app) window \(tag(win)): frame unreadable (\(why))" + (retry ? ", trying again" : ""), .info)
+            if retry {
+                queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    guard let self else { return }
+                    self.check(win, self.snapshot(), why: why + ", retry", retry: false)
+                }
+            }
+        case .window(let f):
+            let canResize = f.kind == .standard && f.sizeSettable && !gaveUpResizing(win)
+            let decision = WindowClearanceMath.decide(f.frame, zones: snap.zones, canResize: canResize)
+            guard let target = decision.frame else {
+                clearanceLog.debug("\(f.app, privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(decision.action, privacy: .public)")
+                if decision.action != "clear of the dock", decision.action != "covers the whole display (full screen)" {
+                    note("\(f.app) window \(tag(win)) \(fmt(f.frame)) overlaps the dock but is left alone: \(decision.action)")
+                }
+                return
+            }
+            guard allowAttempt(win) else {
+                note("\(f.app) window \(tag(win)) \(fmt(f.frame)) -> \(fmt(target)) skipped: it was changed 4 times in 8 s and keeps coming back (the app resizes it itself)")
+                return
+            }
+            apply(f, target: target, action: decision.action, snap: snap, why: why)
+        }
+    }
+
+    private func apply(_ f: Facts, target: CGRect, action: String, snap: Snapshot, why: String) {
+        let win = f.element
+        let sizeChanges = abs(target.width - f.frame.width) > 0.5 || abs(target.height - f.frame.height) > 0.5
+        // Shrink first, then move: the window never grows past the screen on the way.
+        if sizeChanges { setSize(win, target.size) }
+        // An app may move the window while resizing it: read the position again before placing it.
+        let pos = sizeChanges ? (point(win) ?? f.axPosition) : f.axPosition
+        let want = WindowClearanceMath.axPosition(of: target, primaryTop: snap.primaryTop)
+        if abs(want.x - pos.x) > 0.5 || abs(want.y - pos.y) > 0.5 { setPosition(win, want) }
+        // Did the app take it? (Minimum sizes, character grids and apps that lay out again can say no.)
+        var result = "frame not read back"
+        if let p = point(win), let s = size(win) {
+            let got = WindowClearanceMath.appKitFrame(axPosition: p, size: s, primaryTop: snap.primaryTop)
+            if sizeChanges, s.width > target.width + 1.5 || s.height > target.height + 1.5 {
+                markNoResize(win)
+                result = "app kept a bigger size, now \(fmt(got)); will only move it"
+            } else if abs(got.minX - target.minX) > 1.5 || abs(got.minY - target.minY) > 1.5
+                        || abs(got.width - target.width) > 1.5 || abs(got.height - target.height) > 1.5 {
+                result = "app ended at \(fmt(got))"
+            } else {
+                result = "ok"
+            }
+        }
+        note("\(f.app) window \(tag(win)) [\(f.subrole)] \(fmt(f.frame)) -> \(fmt(target)): \(action) (\(why)); \(result)")
+        // Look again once the app has settled: it may animate, or lay the window out again.
+        queue.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self else { return }
+            self.check(win, self.snapshot(), why: "verify")
+        }
+    }
+
+    /// At most four adjustments of one window within eight seconds, so an app that resizes its window back
+    /// can't start a tug of war.
+    private func allowAttempt(_ win: AXUIElement) -> Bool {
+        let now = Date()
+        attempts.removeAll { now.timeIntervalSince($0.since) > 8 }
+        if let i = attempts.firstIndex(where: { CFEqual($0.window, win) }) {
+            guard attempts[i].count < 4 else { return false }
+            attempts[i].count += 1
+            return true
+        }
+        attempts.append(Attempt(window: win, since: now, count: 1, noResize: false))
+        return true
+    }
+
+    private func markNoResize(_ win: AXUIElement) {
+        if let i = attempts.firstIndex(where: { CFEqual($0.window, win) }) { attempts[i].noResize = true }
+    }
+
+    private func gaveUpResizing(_ win: AXUIElement) -> Bool {
+        attempts.first(where: { CFEqual($0.window, win) })?.noResize ?? false
+    }
+
+    // MARK: Report
+
+    /// Puts a plain-text report on the clipboard: displays, zones, every window with what would happen to it,
+    /// and the last decisions. Reads windows, never moves them.
+    func copyReport() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let text = self.buildReport()
+            DispatchQueue.main.async {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                NSSound(named: "Pop")?.play()
+            }
+        }
+    }
+
+    private func buildReport() -> String {
+        let info = DispatchQueue.main.sync { () -> (String, Snapshot) in
+            var lines: [String] = []
+            let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            lines.append("DockDock \(v) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+            lines.append("service running: \(started), Accessibility: \(AXIsProcessTrusted())")
+            for (i, s) in NSScreen.screens.enumerated() {
+                lines.append("display \(i)\(i == 0 ? " (primary)" : ""): frame \(fmt(s.frame)) visible \(fmt(s.visibleFrame)) scale \(s.backingScaleFactor)"
+                             + (FullScreenWatch.shared.covers(s) ? " FULL SCREEN" : ""))
+            }
+            lines.append("configured zones: " + (zones.isEmpty ? "none (no always-visible dock keeps windows clear)" : zones.map(describe).joined(separator: "; ")))
+            return (lines.joined(separator: "\n"), makeSnapshot())
+        }
+        var out = [info.0, "live zones: " + (info.1.zones.isEmpty ? "none" : info.1.zones.map(describe).joined(separator: "; ")),
+                   "observed apps: \(observers.count)", "", "Windows now (nothing is moved by this report):"]
+        let me = getpid()
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isHidden && app.processIdentifier != me {
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(el, 0.3)
+            guard let wins = attr(el, kAXWindowsAttribute) as? [AXUIElement] else {
+                out.append("  \(app.localizedName ?? "?"): no window list over Accessibility")
+                continue
+            }
+            for w in wins {
+                switch inspect(w, primaryTop: info.1.primaryTop) {
+                case .skipped(let a, let reason): out.append("  \(a): skipped, \(reason)")
+                case .unreadable(let a): out.append("  \(a): frame unreadable")
+                case .window(let f):
+                    let d = WindowClearanceMath.decide(f.frame, zones: info.1.zones, canResize: f.kind == .standard && f.sizeSettable)
+                    out.append("  \(f.app) [\(f.subrole)\(f.sizeSettable ? "" : ", fixed size")] \(fmt(f.frame)): "
+                               + (d.frame.map { "would become \(fmt($0)) (\(d.action))" } ?? d.action))
+                }
+            }
+        }
+        journalLock.lock()
+        out.append(contentsOf: ["", "Last decisions:"] + journal.suffix(80).map { "  " + $0 })
+        journalLock.unlock()
+        return out.joined(separator: "\n")
+    }
+
+    // MARK: Log
+
+    private let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+
+    /// Logs a decision and keeps it for the report.
+    private func note(_ text: String, _ level: OSLogType = .default) {
+        clearanceLog.log(level: level, "\(text, privacy: .public)")
+        journalLock.lock()
+        journal.append("\(stamp.string(from: Date())) \(text)")
+        if journal.count > 200 { journal.removeFirst(journal.count - 200) }
+        journalLock.unlock()
+    }
+
+    private func describe(_ z: ClearanceZone) -> String {
+        "\(z.edge.rawValue) edge of \(fmt(z.screen)) reserves up to \(Int(z.boundary))"
+    }
+
+    private func fmt(_ r: CGRect) -> String {
+        "(\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height)))"
+    }
+
+    private func tag(_ win: AXUIElement) -> String { "#" + String(CFHash(win) & 0xfff, radix: 16) }
+
+    private func appName(_ pid: pid_t) -> String { NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)" }
+
+    // MARK: AX helpers
 
     private func setSize(_ win: AXUIElement, _ s: CGSize) {
         var v = s
@@ -211,73 +690,6 @@ final class WindowClearance {
         var v = p
         if let value = AXValueCreate(.cgPoint, &v) { AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, value) }
     }
-
-    // MARK: Checking windows
-
-    private func scheduleSweep() {
-        sweepItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.sweep() }
-        sweepItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
-    }
-
-    /// Every visible app's windows: after a dock appears, grows or moves to another edge.
-    private func sweep() {
-        clearanceLog.info("sweep zones=\(self.zones.count, privacy: .public) trusted=\(AXIsProcessTrusted(), privacy: .public)")
-        guard !zones.isEmpty, AXIsProcessTrusted() else { return }
-        let me = getpid()
-        for app in NSWorkspace.shared.runningApplications
-        where app.activationPolicy == .regular && !app.isHidden && app.processIdentifier != me {
-            checkWindows(of: app.processIdentifier)
-        }
-    }
-
-    private func checkWindows(of pid: pid_t) {
-        guard !zones.isEmpty, pid != getpid(), AXIsProcessTrusted() else { return }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.3)
-        for w in (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] { check(w) }
-    }
-
-    private func check(_ win: AXUIElement) {
-        guard !zones.isEmpty, AXIsProcessTrusted() else { return }
-        AXUIElementSetMessagingTimeout(win, 0.3)
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(win, &pid) == .success, pid != getpid(),
-              attr(win, kAXRoleAttribute) as? String == kAXWindowRole,
-              attr(win, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
-              (attr(win, "AXFullScreen") as? Bool) != true,
-              (attr(win, kAXMinimizedAttribute) as? Bool) != true,
-              let pos = point(win), let size = size(win) else { return }
-        let top = NSScreen.screens.first?.frame.maxY ?? 0
-        let frame = WindowClearanceMath.appKitFrame(axPosition: pos, size: size, primaryTop: top)
-        // Not on a display that shows a full-screen app: the docks there have stepped aside.
-        let live = zones.filter { z in !FullScreenWatch.shared.covers(NSScreen.screens.first { $0.frame == z.screen }) }
-        guard let target = WindowClearanceMath.adjusted(frame, zones: live) else { return }
-        var settable: DarwinBoolean = false
-        guard AXUIElementIsAttributeSettable(win, kAXSizeAttribute as CFString, &settable) == .success,
-              settable.boolValue, allowAttempt(win) else { return }
-        // Shrink first, then move: the window never grows past the screen on the way.
-        setSize(win, target.size)
-        let newPos = WindowClearanceMath.axPosition(of: target, primaryTop: top)
-        if abs(newPos.x - pos.x) > 0.5 || abs(newPos.y - pos.y) > 0.5 { setPosition(win, newPos) }
-        clearanceLog.info("trim \(NSStringFromRect(frame), privacy: .public) -> \(NSStringFromRect(target), privacy: .public)")
-    }
-
-    /// At most two adjustments of one window within three seconds.
-    private func allowAttempt(_ win: AXUIElement) -> Bool {
-        let now = Date()
-        recent.removeAll { now.timeIntervalSince($0.at) > 3 }
-        if let i = recent.firstIndex(where: { CFEqual($0.window, win) }) {
-            guard recent[i].count < 2 else { return false }
-            recent[i].count += 1
-            return true
-        }
-        recent.append((win, now, 1))
-        return true
-    }
-
-    // MARK: AX helpers
 
     private func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
@@ -297,8 +709,7 @@ final class WindowClearance {
     }
 }
 
-private let clearanceCallback: AXObserverCallback = { _, element, _, refcon in
+private let clearanceCallback: AXObserverCallback = { _, element, notification, refcon in
     guard let refcon else { return }
-    Unmanaged<WindowClearance>.fromOpaque(refcon).takeUnretainedValue().enqueue(element)
+    Unmanaged<WindowClearance>.fromOpaque(refcon).takeUnretainedValue().enqueue(element, notification as String)
 }
-

@@ -22,7 +22,7 @@ import AppKit
 //   Bluetooth 300 s, Crypto 120 s            300/120 s       only while a widget watches
 //   FullScreenWatch (window list, off-thread) 1 s            once a dock asks; wakes docks only when the answer changes
 //   IntellihideWatch (window list)           0.25 s          only while an Intellihide dock asks
-//   WindowClearance                          events, 10 s    Accessibility observers; a 10 s trust poll only while Accessibility is off
+//   WindowClearance                          events, 10 s    Accessibility observers on every app, a mouse-up monitor; a 10 s trust poll only while Accessibility is off
 //   Updater                                  1 h             always (one network check a day at most)
 //   Timer / Pomodoro / Stopwatch tickers     0.25 – 0.5 s    only while a timer is running
 //   WindowPreview poll / DockEditor drag     1/30 s, 0.1 s   only while a preview is open / an item is being dragged

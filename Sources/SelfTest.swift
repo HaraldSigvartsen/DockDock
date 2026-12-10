@@ -301,11 +301,12 @@ enum SelfTest {
             check(adj(CGRect(x: 0, y: 0, width: 864, height: 542), [bottomZ]) == CGRect(x: 0, y: 87, width: 864, height: 455)
                   && adj(vis, [bottomZ]) == CGRect(x: 0, y: 87, width: 1728, height: 997),
                   "snapped and maximised windows end just above an always-visible bottom Dock")
-            check(adj(CGRect(x: 100, y: 40, width: 800, height: 600), [bottomZ]) == nil
-                  && adj(CGRect(x: 100, y: -50, width: 800, height: 600), [bottomZ]) == nil
-                  && adj(CGRect(x: 0, y: 87, width: 864, height: 997), [bottomZ]) == nil
-                  && adj(CGRect(x: 0, y: 0, width: 800, height: 200), [bottomZ]) == nil,
-                  "windows dragged behind or past the Dock, already clear, or too short are left alone")
+            // Windows that float over the Dock (placed, dragged or restored there) are slid out of it, keeping their size.
+            check(adj(CGRect(x: 100, y: 40, width: 800, height: 600), [bottomZ]) == CGRect(x: 100, y: 87, width: 800, height: 600)
+                  && adj(CGRect(x: 100, y: -50, width: 800, height: 600), [bottomZ]) == CGRect(x: 100, y: 87, width: 800, height: 600)
+                  && adj(CGRect(x: 0, y: 0, width: 800, height: 200), [bottomZ]) == CGRect(x: 0, y: 87, width: 800, height: 200)
+                  && adj(CGRect(x: 0, y: 87, width: 864, height: 997), [bottomZ]) == nil,
+                  "windows behind or partly past an always-visible Dock are moved above it, and ones already clear are left alone")
             check(adj(CGRect(x: 1728, y: 0, width: 960, height: 1080), [bottomZ]) == nil
                   && adj(CGRect(x: 0, y: 100, width: 864, height: 984),
                          [ClearanceZone(screen: scr, visible: CGRect(x: 0, y: 100, width: 1728, height: 984), edge: .bottom, boundary: 87)]) == nil,
@@ -377,6 +378,7 @@ enum SelfTest {
             SelfTestPreviews.run(check)
             SelfTestThemes.run(check)
             SelfTestIntellihide.run(check)
+            SelfTestClearance.run(check)
             SelfTestPerf.run(check)
             SelfTestOnboarding.run(check)
             SelfTestWidgets.run(check)
