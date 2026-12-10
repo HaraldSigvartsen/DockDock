@@ -490,15 +490,16 @@ struct DockCard: View {
                     .labelsHidden().toggleStyle(.switch)
                     .disabled(dock.enabled && store.enabledDockCount <= 1)
                     .help(dock.enabled ? "Turn Off Dock" : "Turn On Dock")
+                    .accessibilityLabel("\(dock.name) shown")
                 HStack(spacing: 2) {
-                    iconButton("slider.horizontal.3", help: "Edit this Dock") {
+                    iconButton("slider.horizontal.3", label: "Edit this Dock", help: "Edit this Dock") {
                         DMModel.shared.select(dock.id)
                         nav.page = .content
                     }
-                    iconButton("plus.square.on.square", help: "Duplicate (the copy is placed on the opposite edge)") {
+                    iconButton("plus.square.on.square", label: "Duplicate Dock", help: "Duplicate (the copy is placed on the opposite edge)") {
                         nav.selectedDock = store.duplicateDock(dock.id)
                     }
-                    iconButton("trash", help: "Delete Dock") { confirmDelete() }
+                    iconButton("trash", label: "Delete Dock", help: "Delete Dock") { confirmDelete() }
                         .disabled(store.config.docks.count <= 1)
                 }
             }
@@ -524,7 +525,7 @@ struct DockCard: View {
         }
     }
 
-    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ symbol: String, label: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13))
@@ -533,6 +534,7 @@ struct DockCard: View {
         }
         .buttonStyle(.borderless)
         .help(help)
+        .accessibilityLabel(label)
     }
 
     private func confirmDelete() {
@@ -614,6 +616,7 @@ struct ThemePage: View {
                         }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("More theme actions")
                         .help("Duplicate, export, import, rename, delete. You can also drop a .\(ThemeLibrary.fileExtension) file on this page.")
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: SK.s3)], spacing: SK.s3) {
@@ -626,7 +629,7 @@ struct ThemePage: View {
             Card(title: "Running indicator") {
                 Row(title: "Style", info: "Marks apps that are open, on the screen-edge side of the icon. Its colour is part of the theme.",
                     last: true) {
-                    Picker("", selection: store.dockBinding(id, \.indicatorStyle)) {
+                    Picker("Running indicator style", selection: store.dockBinding(id, \.indicatorStyle)) {
                         ForEach(IndicatorStyle.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
                 }
@@ -757,7 +760,7 @@ struct KeepWindowsClearRow: View {
                 if on && !access.trusted {
                     Button("Allow…") { access.requestAccess() }
                 }
-                Toggle("", isOn: store.dockBinding(dockID, \.keepWindowsClear)).labelsHidden().toggleStyle(.switch)
+                Toggle("Keep windows clear of the Dock", isOn: store.dockBinding(dockID, \.keepWindowsClear)).labelsHidden().toggleStyle(.switch)
             }
         }
     }
@@ -826,7 +829,7 @@ struct DockPage: View {
             Card(title: "Position") {
                 Row(title: "Screen", subtitle: d.screenMode == .specific && !connected.contains(d.screenID ?? "")
                     ? "Not connected, Dock hidden" : nil) {
-                    Picker("", selection: screenBinding(id)) {
+                    Picker("Screen", selection: screenBinding(id)) {
                         Text(ScreenMode.main.title).tag(ScreenMode.main.rawValue)
                         Text(ScreenMode.pointer.title).tag(ScreenMode.pointer.rawValue)
                         Text(ScreenMode.builtin.title).tag(ScreenMode.builtin.rawValue)
@@ -858,7 +861,7 @@ struct DockPage: View {
                             }
                         } else {
                             Field(title: "Alignment") {
-                                Picker("", selection: store.dockBinding(id, \.align)) {
+                                Picker("Alignment", selection: store.dockBinding(id, \.align)) {
                                     ForEach(DockAlign.allCases) { Text($0.title(for: d.edge)).tag($0) }
                                 }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
                             }
@@ -893,7 +896,7 @@ struct DockPage: View {
 
             Card(title: "Motion") {
                 Row(title: "Hover effect", info: effectInfo) {
-                    Picker("", selection: effectBinding(id)) {
+                    Picker("Hover effect", selection: effectBinding(id)) {
                         ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
                 }
@@ -927,7 +930,7 @@ struct DockPage: View {
                            ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it."
                            : "Auto-hide shows the Dock when the pointer rests at the screen edge."),
                     last: true) {
-                    Picker("", selection: Binding(get: { store.dock(id).effectiveVisibility },
+                    Picker("Show the Dock", selection: Binding(get: { store.dock(id).effectiveVisibility },
                                                   set: { v in store.updateDock(id) { $0.visibility = v } })) {
                         ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { Text($0.title).tag($0) }
                     }.labelsHidden().frame(width: 260)
@@ -949,7 +952,7 @@ struct DockPage: View {
                     }
                     Row(title: "Show and hide",
                         info: d.edge == .floating ? "Floating Docks fade in place." : nil) {
-                        Picker("", selection: store.dockBinding(id, \.showAnimation)) {
+                        Picker("Show and hide animation", selection: store.dockBinding(id, \.showAnimation)) {
                             ForEach(ShowAnimation.allCases) { Text($0.title).tag($0) }
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
                     }
@@ -1168,11 +1171,11 @@ struct GeneralPage: View {
                         if login.needsApproval {
                             Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
                         }
-                        Toggle("", isOn: Binding(get: { login.enabled || login.needsApproval }, set: { login.set($0) }))
+                        Toggle("Open at login", isOn: Binding(get: { login.enabled || login.needsApproval }, set: { login.set($0) }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                 }
-                ToggleRow(title: "Menu bar icon", info: "Widgets, themes, profiles and settings. Without it: right-click the Dock.",
+                ToggleRow(title: "Menu bar icon", info: "Widgets, themes, Profiles and settings. Without it: right-click the Dock.",
                           isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
                               store.config.settings.showMenuBarIcon = $0
                               AppDelegate.shared.updateStatusItem()
@@ -1183,14 +1186,15 @@ struct GeneralPage: View {
                     HStack(spacing: SK.s2) {
                         // Only while there is something to put back: with nothing saved, restoring would reset the
                         // macOS Dock's own preferences to the defaults.
-                        Button("Restore") {
-                            store.config.settings.replaceSystemDock = false
-                            SystemDock.restore()
+                        if SystemDock.canRestore(replacing: store.settings.replaceSystemDock, saved: store.config.savedSystemDock) {
+                            Button("Restore") {
+                                store.config.settings.replaceSystemDock = false
+                                SystemDock.restore()
+                            }
+                            .controlSize(.small)
+                            .help("Bring the macOS Dock back now")
                         }
-                        .controlSize(.small)
-                        .disabled(!SystemDock.canRestore(replacing: store.settings.replaceSystemDock, saved: store.config.savedSystemDock))
-                        .help("Bring the macOS Dock back now")
-                        Toggle("", isOn: Binding(
+                        Toggle("Replace the macOS Dock", isOn: Binding(
                             get: { store.settings.replaceSystemDock },
                             set: { on in
                                 store.config.settings.replaceSystemDock = on
@@ -1301,7 +1305,7 @@ struct ShortcutsPage: View {
                             }))
                             .help("Click to record another shortcut. Needs ⌃ or ⌥.")
                         }
-                        Toggle("", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
+                        Toggle("Keyboard access", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
                             store.config.settings.keyboardAccess = $0
                             AppDelegate.shared.registerHotkeys()
                         })).labelsHidden().toggleStyle(.switch)
@@ -1432,11 +1436,11 @@ struct AboutPage: View {
                         NSWorkspace.shared.activateFileViewerSelecting([Store.configURL])
                     }
                 }
-                Row(title: "Reset everything", info: "Docks, profiles, themes and settings.", last: true) {
+                Row(title: "Reset everything", info: "Docks, Profiles, themes and settings.", last: true) {
                     Button("Reset…", role: .destructive) {
                         let a = NSAlert()
                         a.messageText = "Reset DockDock?"
-                        a.informativeText = "All Docks, profiles and settings will be replaced with the default setup."
+                        a.informativeText = "All Docks, Profiles and settings will be replaced with the default setup."
                         a.addButton(withTitle: "Reset")
                         a.addButton(withTitle: "Cancel")
                         if a.runModal() == .alertFirstButtonReturn {

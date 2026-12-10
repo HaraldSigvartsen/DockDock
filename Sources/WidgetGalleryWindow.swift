@@ -271,7 +271,7 @@ extension GallerySection {
     var sidebarTitle: String {
         switch self {
         case .all: return "All"
-        case .added: return "On this dock"
+        case .added: return "On this Dock"
         default: return title
         }
     }
@@ -349,7 +349,7 @@ private struct GalleryMain: View {
                 .font(.system(size: 30, weight: .light)).foregroundStyle(.secondary)
             Text(model.searching ? "No widgets match “\(model.query.trimmingCharacters(in: .whitespaces))”" : "Nothing from this list yet")
                 .font(.system(size: 14, weight: .medium))
-            Text(model.searching ? "Try a word like clock, battery or backup." : "Widgets you add to this dock show up here.")
+            Text(model.searching ? "Try a word like clock, battery or backup." : "Widgets you add to this Dock show up here.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -433,7 +433,7 @@ private struct GalleryCard: View {
     private var accessibilityText: String {
         var s = "\(kind.title), \(kind.category). \(WidgetGalleryCatalog.blurb(kind))"
         if let n = WidgetGalleryCatalog.need(kind) { s += " \(n.name)." }
-        if count > 0 { s += count == 1 ? " On this dock." : " On this dock \(count) times." }
+        if count > 0 { s += count == 1 ? " On this Dock." : " On this Dock \(count) times." }
         return s
     }
 }

@@ -205,7 +205,7 @@ struct ToggleRow: View {
     let isOn: Binding<Bool>
     var body: some View {
         Row(title: title, subtitle: subtitle, info: info, last: last) {
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
     }
 }
@@ -222,7 +222,10 @@ struct SliderRow: View {
     var body: some View {
         Row(title: title, subtitle: subtitle, info: info, last: last) {
             HStack(spacing: SK.s2) {
-                Slider(value: $value, in: range, step: step).frame(width: SK.slider)
+                Slider(value: $value, in: range, step: step) { Text(title) }
+                    .labelsHidden()
+                    .accessibilityValue(format(value))
+                    .frame(width: SK.slider)
                 Text(format(value)).monospacedDigit().foregroundStyle(.secondary)
                     .frame(width: SK.sliderValue, alignment: .trailing)
             }

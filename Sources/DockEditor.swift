@@ -697,7 +697,7 @@ private struct DEProfileBar: View {
         HStack(spacing: 8) {
             Image(systemName: "square.grid.2x2").font(.system(size: 12)).foregroundStyle(.secondary)
             Text("Profile").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-            Picker("", selection: Binding(get: { store.profile(forDock: dockID).id },
+            Picker("Profile", selection: Binding(get: { store.profile(forDock: dockID).id },
                                           set: { v in withAnimation(.spring(duration: 0.3)) { store.setProfile(v, forDock: dockID) } })) {
                 ForEach(store.config.profiles) { Text($0.name).tag($0.id) }
             }
@@ -723,6 +723,7 @@ private struct DEProfileBar: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel("Profile actions")
             .help("New, duplicate or delete Profile")
             Spacer(minLength: 8)
             Text(shared.isEmpty ? "\(profile.items.count) items" : "Also shown in " + shared.joined(separator: ", "))

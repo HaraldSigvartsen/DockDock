@@ -11,7 +11,7 @@ enum GallerySection: Hashable {
     var title: String {
         switch self {
         case .all: return "All Widgets"
-        case .added: return "Added to this dock"
+        case .added: return "Added to this Dock"
         case .new: return "New"
         case .category(let c): return c
         }
@@ -70,7 +70,7 @@ enum WidgetGalleryCatalog {
     private static let reminders = WidgetNeed(kind: .permission, name: "Reminders",
         detail: "macOS asks to read your reminders the first time you use it. Until you allow it, the tile says so.")
     private static let internet = WidgetNeed(kind: .internet, name: "Internet",
-        detail: "Not a macOS permission: it fetches its data from the internet when it is on a dock.")
+        detail: "Not a macOS permission: it fetches its data from the internet when it is on a Dock.")
 
     // MARK: Entries
 
@@ -107,8 +107,8 @@ enum WidgetGalleryCatalog {
         "quoteOfDay": .init(blurb: "A new quote each day.", keywords: ["inspiration", "text", "wisdom"]),
         "cryptoTicker": .init(blurb: "The price of a coin such as Bitcoin, refreshed every couple of minutes.", keywords: ["bitcoin", "ethereum", "price", "coin", "market"],
                               need: .init(kind: .internet, name: "Internet",
-                                          detail: "Not a macOS permission: it fetches prices from CoinGecko while it is on a dock.")),
-        "shortcuts": .init(blurb: "Run your Shortcuts from the dock.", keywords: ["automation", "shortcut", "workflow", "run"]),
+                                          detail: "Not a macOS permission: it fetches prices from CoinGecko while it is on a Dock.")),
+        "shortcuts": .init(blurb: "Run your Shortcuts from the Dock.", keywords: ["automation", "shortcut", "workflow", "run"]),
         "calculator": .init(blurb: "Type a sum and get the answer. Keeps a short history.", keywords: ["math", "percent", "arithmetic", "numbers"]),
         "snippets": .init(blurb: "Pieces of text you paste with one click.", keywords: ["text", "paste", "templates", "clipboard", "canned"]),
         "dice": .init(blurb: "Roll dice such as 2d6+3, or flip a coin.", keywords: ["random", "game", "coin", "d20"]),

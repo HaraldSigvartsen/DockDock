@@ -256,7 +256,7 @@ enum ThemeFiles {
         a.alertStyle = .warning
         a.messageText = "Delete “\(t.name)”?"
         a.informativeText = docksUsing > 0
-            ? "\(docksUsing == 1 ? "A dock uses" : "\(docksUsing) docks use") this theme and will switch to Liquid Glass. This can't be undone."
+            ? "\(docksUsing == 1 ? "A Dock uses" : "\(docksUsing) Docks use") this theme and will switch to Liquid Glass. This can't be undone."
             : "This can't be undone."
         a.addButton(withTitle: "Delete")
         a.addButton(withTitle: "Cancel")
@@ -345,7 +345,7 @@ struct ColorField: View {
                 .onChange(of: focused) { _, now in if !now { commit() } }
                 .onChange(of: value) { _, _ in if !focused { field.text = shown } }
                 .onAppear { field.text = shown }
-            ColorPicker("", selection: Binding(get: { value.color }, set: { value = RGBA($0).with(alpha: alpha ? RGBA($0).a : 1) }),
+            ColorPicker("Colour", selection: Binding(get: { value.color }, set: { value = RGBA($0).with(alpha: alpha ? RGBA($0).a : 1) }),
                         supportsOpacity: alpha)
                 .labelsHidden()
         }
@@ -417,11 +417,11 @@ struct ThemeEditorView: View {
                     .font(.system(size: 15, weight: .semibold))
             }
             preview
-            Picker("", selection: $model.wallpaper) {
+            Picker("Preview desktop", selection: $model.wallpaper) {
                 ForEach(PreviewWallpaper.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            Text("The preview shows your dock's own icons over a sample desktop.")
+            Text("The preview shows your Dock's own icons over a sample desktop.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if inLibrary {
@@ -473,7 +473,7 @@ struct ThemeEditorView: View {
         return VStack(alignment: .leading, spacing: 20) {
             Card(title: "Background") {
                 Row(title: "Type", last: kind == .transparent) {
-                    Picker("", selection: $model.draft.background) {
+                    Picker("Background type", selection: $model.draft.background) {
                         ForEach(BackgroundKind.allCases) { Text($0.title).tag($0) }
                     }.labelsHidden().frame(width: 180)
                 }
@@ -494,7 +494,7 @@ struct ThemeEditorView: View {
 
             Card(title: "Text and Symbols") {
                 Row(title: "Scheme", subtitle: "Auto follows the system. Light and Dark force the bar's look", last: true) {
-                    Picker("", selection: $model.draft.text) {
+                    Picker("Text scheme", selection: $model.draft.text) {
                         ForEach(TextScheme.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 200)
                 }
@@ -502,7 +502,7 @@ struct ThemeEditorView: View {
 
             Card(title: "Border") {
                 Row(title: "Outline", subtitle: "A thin line around the Dock", last: !draft.showBorder) {
-                    Toggle("", isOn: $model.draft.showBorder).labelsHidden().toggleStyle(.switch)
+                    Toggle("Outline", isOn: $model.draft.showBorder).labelsHidden().toggleStyle(.switch)
                 }
                 if draft.showBorder {
                     Row(title: "Colour") { ColorField(value: $model.draft.borderColor) }
@@ -518,10 +518,10 @@ struct ThemeEditorView: View {
 
             Card(title: "Shadow") {
                 Row(title: "Under the bar", subtitle: "A soft shadow beneath the Dock") {
-                    Toggle("", isOn: $model.draft.shadow).labelsHidden().toggleStyle(.switch)
+                    Toggle("Shadow under the bar", isOn: $model.draft.shadow).labelsHidden().toggleStyle(.switch)
                 }
                 Row(title: "Under icons", subtitle: draft.iconShadowStyle == .glow ? "Glows in the accent colour" : nil, last: true) {
-                    Picker("", selection: $model.draft.iconShadowStyle) {
+                    Picker("Shadow under icons", selection: $model.draft.iconShadowStyle) {
                         ForEach(IconShadowStyle.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 250)
                 }
@@ -529,7 +529,7 @@ struct ThemeEditorView: View {
 
             Card(title: "Icons") {
                 Row(title: "Style") {
-                    Picker("", selection: $model.draft.iconMode) {
+                    Picker("Icon style", selection: $model.draft.iconMode) {
                         ForEach(IconMode.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 250)
                 }
@@ -543,24 +543,24 @@ struct ThemeEditorView: View {
                 SliderRow(title: "Opacity", value: $model.draft.iconOpacity, range: ThemeLibrary.iconOpacity, step: 0.05,
                           format: { "\(Int($0 * 100)) %" })
                 Row(title: "Shape", subtitle: "Give every icon the same outline") {
-                    Picker("", selection: $model.draft.iconShape) {
+                    Picker("Icon shape", selection: $model.draft.iconShape) {
                         ForEach(IconShape.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 230)
                 }
                 Row(title: "Reflection", subtitle: "A faint mirror image on the bar, towards the screen edge", last: true) {
-                    Toggle("", isOn: $model.draft.iconReflection).labelsHidden().toggleStyle(.switch)
+                    Toggle("Reflection", isOn: $model.draft.iconReflection).labelsHidden().toggleStyle(.switch)
                 }
             }
 
             Card(title: "Running Indicator") {
                 Row(title: "Automatic colour", subtitle: "Follows the light or dark text colour", last: draft.autoIndicator) {
-                    Toggle("", isOn: $model.draft.autoIndicator).labelsHidden().toggleStyle(.switch)
+                    Toggle("Automatic colour", isOn: $model.draft.autoIndicator).labelsHidden().toggleStyle(.switch)
                 }
                 if !draft.autoIndicator {
                     Row(title: "Colour", last: true) { ColorField(value: $model.draft.indicatorColor) }
                 }
             }
-            Text("Dot, line or none is chosen per dock on the Theme page.")
+            Text("Dot, line or none is chosen per Dock on the Theme page.")
                 .font(.caption).foregroundStyle(.secondary).padding(.top, -12).padding(.leading, 4)
 
             Card(title: "Accent") {
@@ -569,7 +569,7 @@ struct ThemeEditorView: View {
                     ColorField(value: $model.draft.accent, alpha: false)
                 }
                 Row(title: "Background behind widgets", last: true) {
-                    Toggle("", isOn: $model.draft.tileBackgrounds).labelsHidden().toggleStyle(.switch)
+                    Toggle("Background behind widgets", isOn: $model.draft.tileBackgrounds).labelsHidden().toggleStyle(.switch)
                 }
             }
         }
