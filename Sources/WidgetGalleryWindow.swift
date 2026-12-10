@@ -21,7 +21,7 @@ final class WidgetGalleryWindow: NSObject, NSWindowDelegate {
         if let dock, Store.shared.dockConfig(dock) != nil { model.dockID = dock }
         model.fixSelection()
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: GL.defaultSize.width, height: GL.defaultSize.height),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Widget Gallery"
@@ -29,11 +29,11 @@ final class WidgetGalleryWindow: NSObject, NSWindowDelegate {
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 850, height: 520)
+            w.minSize = NSSize(width: GL.minWidth, height: 520)
             let host = NSHostingController(rootView: WidgetGalleryView(model: model).appLocaleEnvironment())
             host.sizingOptions = []   // the window's own size rules, not the content's ideal size
             w.contentViewController = host
-            w.setContentSize(NSSize(width: 900, height: 640))
+            w.setContentSize(GL.defaultSize)
             w.delegate = self
             // The size and place come back as the user left them.
             if quietly || AppDelegate.isToolRun {
@@ -120,12 +120,24 @@ private struct GalleryScroll<Content: View>: View {
 // MARK: - Layout constants
 
 private enum GL {
-    static let sidebar: CGFloat = 204
-    static let detail: CGFloat = 288
+    static let sidebar: CGFloat = 188
+    static let detail: CGFloat = 232
     static let top: CGFloat = 46          // room for the traffic lights above the sidebar and the header
-    static let gap: CGFloat = 12
-    static let minCard: CGFloat = 156
+    static let gap: CGFloat = 10
+    static let minCard: CGFloat = 128
     static let pad: CGFloat = 16
+    static let divider: CGFloat = 1
+    static let minWidth: CGFloat = 880
+    static let defaultSize = NSSize(width: 1000, height: 680)
+}
+
+/// How many cards fit in a row of a gallery window of this width (the window minus sidebar, detail pane and padding).
+enum GalleryLayout {
+    static func columns(windowWidth: CGFloat) -> Int {
+        let inner = max(0, windowWidth - GL.sidebar - GL.detail - GL.divider * 2 - GL.pad * 2)
+        return max(1, Int((inner + GL.gap) / (GL.minCard + GL.gap)))
+    }
+    static var minWindowWidth: CGFloat { GL.minWidth }
 }
 
 // MARK: - Root
@@ -142,7 +154,7 @@ struct WidgetGalleryView: View {
             Divider()
             GalleryDetail(model: model).frame(width: GL.detail)
         }
-        .frame(minWidth: 850, minHeight: 520)
+        .frame(minWidth: GL.minWidth, minHeight: 520)
         .background(Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea()
     }
@@ -226,7 +238,7 @@ private struct GallerySidebar: View {
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 18)
                     .foregroundStyle(on ? Color.white : Color.accentColor)
-                Text(s.sidebarTitle).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
+                Text(s.sidebarTitle).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
                 Text("\(n)").font(.system(size: 11)).monospacedDigit()
                     .foregroundStyle(on ? Color.white.opacity(0.85) : Color.secondary)
@@ -258,7 +270,7 @@ extension GallerySection {
     var sidebarTitle: String {
         switch self {
         case .all: return "All"
-        case .added: return "Added to this dock"
+        case .added: return "On this dock"
         default: return title
         }
     }
@@ -290,8 +302,8 @@ private struct GalleryMain: View {
     private var grid: some View {
         GeometryReader { geo in
             let inner = max(0, geo.size.width - GL.pad * 2)
-            let cols = max(1, Int((inner + GL.gap) / (GL.minCard + GL.gap)))
-            let cardW = max(120, floor((inner - GL.gap * CGFloat(cols - 1)) / CGFloat(cols)))
+            let cols = GalleryLayout.columns(windowWidth: geo.size.width + GL.sidebar + GL.detail + GL.divider * 2)
+            let cardW = max(100, floor((inner - 10 - GL.gap * CGFloat(cols - 1)) / CGFloat(cols)))   // (10: the scroller)
             let counts = model.counts
             let theme = model.targetTheme
             let groups = model.groups
@@ -345,6 +357,7 @@ private struct GalleryMain: View {
 
 // MARK: - Card
 
+/// Preview and name; Add appears on hover, the blurb is in the tooltip and the detail pane.
 private struct GalleryCard: View {
     let kind: WidgetKind
     let width: CGFloat
@@ -357,10 +370,29 @@ private struct GalleryCard: View {
     var body: some View {
         let added = model.justAdded[kind] != nil
         let hover = hoverFlag.on
-        return VStack(alignment: .leading, spacing: 8) {
-            GalleryPreview(kind: kind, theme: theme, width: width - 16, height: 100, boost: 1.7)
+        return VStack(alignment: .leading, spacing: 6) {
+            GalleryPreview(kind: kind, theme: theme, width: width - 12, height: 100, boost: 1.6)
+                .overlay(alignment: .bottomTrailing) {
+                    if hover || added {
+                        Button { model.selected = kind; model.add(kind) } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: added ? "checkmark" : "plus").font(.system(size: 9, weight: .bold))
+                                Text(added ? "Added" : "Add").font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Capsule().fill(added ? Color.green : Color.accentColor))
+                            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(6)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    }
+                }
             HStack(spacing: 4) {
-                Text(kind.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(kind.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 if count > 0 {
                     HStack(spacing: 2) {
@@ -370,38 +402,22 @@ private struct GalleryCard: View {
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(.green)
                 }
             }
-            .padding(.horizontal, 2)
-            Text(WidgetGalleryCatalog.blurb(kind))
-                .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, minHeight: 45, maxHeight: 45, alignment: .topLeading)
-                .padding(.horizontal, 2)
-            Button { model.selected = kind; model.add(kind) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: added ? "checkmark" : "plus").font(.system(size: 10, weight: .bold))
-                    Text(added ? "Added" : (count > 0 ? "Add another" : "Add")).font(.system(size: 12, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity, minHeight: 26)
-                .foregroundStyle(added ? Color.white : (count > 0 ? Color.accentColor : Color.white))
-                .background(Capsule().fill(added ? Color.green : (count > 0 ? Color.accentColor.opacity(0.14) : Color.accentColor)))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
+            .padding(.horizontal, 3)
         }
-        .padding(8)
+        .padding(6)
         .frame(width: width)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.09), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(hover ? 0.20 : 0.07), radius: hover ? 10 : 3, y: hover ? 5 : 1)
         .scaleEffect(hover ? 1.02 : 1)
-        .offset(y: hover ? -2 : 0)
         .animation(.easeOut(duration: 0.15), value: hover)
+        .animation(.easeOut(duration: 0.15), value: added)
         .onHover { hoverFlag.on = $0 }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.selected = kind; model.add(kind) }
         .onTapGesture { model.selected = kind }
+        .help(WidgetGalleryCatalog.blurb(kind))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -419,7 +435,7 @@ private struct GalleryCard: View {
 // MARK: - Preview
 
 /// One saved item per widget, so previews don't make up a new id every time they draw.
-@MainActor private enum GalleryPreviewItems {
+@MainActor enum GalleryPreviewItems {
     private static var items: [WidgetKind: DockItem] = [:]
     static func item(_ k: WidgetKind) -> DockItem {
         if let i = items[k] { return i }
@@ -429,13 +445,15 @@ private struct GalleryCard: View {
     }
 }
 
-/// The widget's real tile in preview mode on a soft backdrop, drawn the way the target dock draws it.
-private struct GalleryPreview: View {
+/// The widget's real tile in preview mode, drawn the way the target dock draws it, with sample data.
+/// `wallpaper` puts it on the same backdrop the dock previews in Settings use, so glass and colours read as on screen.
+struct GalleryPreview: View {
     let kind: WidgetKind
     let theme: Theme
     let width: CGFloat
     let height: CGFloat
     let boost: CGFloat
+    var wallpaper = true
 
     @ViewBuilder private func tile(size: CGFloat, pad: CGFloat, wf: CGFloat, look: Theme) -> some View {
         let t = WidgetContent(item: GalleryPreviewItems.item(kind), size: size, theme: look, interactive: false)
@@ -449,15 +467,14 @@ private struct GalleryPreview: View {
 
     var body: some View {
         let look = theme.background == .transparent ? Theme.presets[3] : theme
-        let base: CGFloat = 52, pad: CGFloat = 9
+        let base: CGFloat = 52, pad: CGFloat = 8
         let wf = kind.widthFactor
-        let s = max(0.4, min(boost, (width - 2 * pad - 24) / (base * wf), (height - 2 * pad - 14) / base))
+        let s = max(0.4, min(boost, (width - 2 * pad - 16) / (base * wf), (height - 2 * pad - 8) / base))
         let size = base * s
         ZStack {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(LinearGradient(colors: [theme.accent.color.opacity(0.30), theme.accent.color.opacity(0.08)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.primary.opacity(0.035)))
+            if wallpaper {
+                Wallpaper().clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
             tile(size: size, pad: pad, wf: wf, look: look)
         }
         .frame(width: width, height: height)
@@ -478,7 +495,7 @@ private struct GalleryDetail: View {
             if let k = model.selected {
                 GalleryScroll {
                     VStack(alignment: .leading, spacing: 14) {
-                        GalleryPreview(kind: k, theme: model.targetTheme, width: GL.detail - 32, height: 132, boost: 2.1)
+                        GalleryPreview(kind: k, theme: model.targetTheme, width: GL.detail - 32, height: 120, boost: 2.1)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(k.title).font(.system(size: 20, weight: .semibold)).lineLimit(2)
                             Text(k.category).font(.system(size: 12)).foregroundStyle(.secondary)
@@ -570,7 +587,6 @@ private struct GalleryDetail: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add \(k.title) to \(model.targetDockName)")
-            Text("Return adds the selected widget").font(.system(size: 10.5)).foregroundStyle(.tertiary)
         }
         .padding(14)
     }
@@ -681,7 +697,7 @@ extension AppDelegate {
         if let k = option("--select").flatMap(WidgetKind.init(rawValue:)) { model.selected = k }
         let size = option("--size").map { $0.split(separator: "x").compactMap { Double($0) } } ?? []
         WindowShot.capture(WidgetGalleryView(model: model).appLocaleEnvironment(),
-                           size: CGSize(width: size.count == 2 ? size[0] : 900, height: size.count == 2 ? size[1] : 640),
+                           size: size.count == 2 ? CGSize(width: size[0], height: size[1]) : CGSize(width: GL.defaultSize.width, height: GL.defaultSize.height),
                            dark: dark, to: path)
         NSApp.terminate(nil)
     }

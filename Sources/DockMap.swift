@@ -485,7 +485,7 @@ private struct DMCanvas: View {
                 text = "Drop on a display"
             }
         } else {
-            text = "Click a Dock to select it. Drag it to another edge or display."
+            text = " "
         }
         return Text(text)
             .font(.caption)

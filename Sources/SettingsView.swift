@@ -31,17 +31,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .about: return "About DockDock"
         }
     }
-    var subtitle: String {
-        switch self {
-        case .docks: return "All your Docks on a map of your screens – drag them to another edge or display"
-        case .content: return "The Profile the Dock shows and what is in it – drag, drop and click, changes show up right away"
-        case .layout: return "Position, size, hover effect and when the Dock appears"
-        case .theme: return "Colors, glass, icons and style"
-        case .general: return "Startup, the macOS Dock, apps, notifications and previews"
-        case .shortcuts: return "Keyboard, mouse and trackpad"
-        case .about: return "Data, import and reset"
-        }
-    }
     var symbol: String {
         switch self {
         case .docks: return "rectangle.stack.fill"
@@ -119,17 +108,16 @@ struct SettingsView: View {
     @ObservedObject var store = Store.shared
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(nav.page.title).font(.system(size: 26, weight: .bold, design: .rounded))
-                Text(nav.page.subtitle).foregroundStyle(.secondary)
-            }
-            .padding(.top, 8)
+        VStack(alignment: .leading, spacing: SK.s5) {
+            Text(nav.page.title).font(.system(size: 26, weight: .bold, design: .rounded))
+                .padding(.top, SK.s2)
+                .accessibilityAddTraits(.isHeader)
             if nav.page.perDock { DockPicker() }
             page
         }
+        .frame(maxWidth: SK.pageWidth, alignment: .leading)
         .padding(.horizontal, 28)
-        .padding(.vertical, 24)
+        .padding(.vertical, SK.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -226,100 +214,6 @@ struct SettingsView: View {
 }
 
 // MARK: - Building blocks
-
-struct Card<Content: View>: View {
-    var title: String?
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title {
-                Text(title.uppercased())
-                    .font(.system(size: 10, weight: .bold)).tracking(0.8)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-                    .padding(.leading, 4)
-            }
-            VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, 14)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.045)))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
-        }
-    }
-}
-
-struct Row<Control: View>: View {
-    let title: String
-    var subtitle: String?
-    var last = false
-    @ViewBuilder var control: Control
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 12)
-                control
-            }
-            .padding(.vertical, 10)
-            if !last { Divider().opacity(0.6) }
-        }
-    }
-}
-
-/// Visibility card: windows that fill or snap to the Dock's edge stop just before it (needs Accessibility).
-struct KeepWindowsClearRow: View {
-    let dockID: UUID
-    let edge: DockEdge
-    @ObservedObject var store = Store.shared
-    @ObservedObject var access = BadgeMonitor.shared
-
-    var body: some View {
-        let on = store.dock(dockID).keepWindowsClear
-        let place = edge == .bottom ? "above" : (edge == .top ? "below" : "beside")
-        Row(title: "Keep windows \(place) the Dock",
-            subtitle: on && !access.trusted
-                ? "Needs Accessibility access to resize windows"
-                : "Windows that fill the screen or snap to its edge stop just before the Dock, like with the macOS Dock",
-            last: true) {
-            HStack(spacing: 8) {
-                if on && !access.trusted {
-                    Button("Allow…") { access.requestAccess() }
-                }
-                Toggle("", isOn: store.dockBinding(dockID, \.keepWindowsClear)).labelsHidden().toggleStyle(.switch)
-            }
-        }
-    }
-}
-
-struct SliderRow: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    var step: Double = 1
-    var format: (Double) -> String = { "\(Int($0))" }
-    var last = false
-    var subtitle: String? = nil
-    var body: some View {
-        Row(title: title, subtitle: subtitle, last: last) {
-            HStack {
-                Slider(value: $value, in: range, step: step).frame(width: 220)
-                Text(format(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
-            }
-        }
-    }
-}
-
-struct SectionHeader: View {
-    let text: String
-    var body: some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(.secondary)
-    }
-}
 
 struct Wallpaper: View {
     var body: some View {
@@ -448,10 +342,7 @@ struct DockPicker: View {
 
     var body: some View {
         let sel = nav.dock
-        HStack(spacing: 8) {
-            Text("Applies to")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+        HStack(spacing: SK.s2) {
             ForEach(store.config.docks) { d in
                 let on = d.id == sel
                 let accent = d.theme.accent.color
@@ -473,19 +364,18 @@ struct DockPicker: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: SK.s2)
             Button {
                 withAnimation(.easeOut(duration: 0.15)) { nav.page = .docks }
             } label: {
-                Label("Manage Docks", systemImage: "rectangle.stack")
-                    .font(.system(size: 12))
+                Image(systemName: "rectangle.stack").font(.system(size: 13))
             }
             .buttonStyle(.borderless)
+            .help("Manage Docks")
+            .accessibilityLabel("Manage Docks")
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.03)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
     }
 }
 
@@ -655,7 +545,7 @@ struct ThemePage: View {
         let d = store.dock(id)
         let t = d.theme
         let custom = store.customTheme(t.id) != nil
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: SK.s5) {
             // Hero preview
             ZStack {
                 Wallpaper()
@@ -671,23 +561,25 @@ struct ThemePage: View {
             }
 
             // Themes: presets, then your own
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(text: "Themes")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-                    ForEach(store.allThemes) { p in
-                        presetCard(p, selected: p.id == t.id, dock: id)
+            VStack(alignment: .leading, spacing: SK.s2) {
+                HStack(spacing: SK.s2) {
+                    SectionHeader(text: "Themes")
+                    Spacer()
+                    if let status = page.status {
+                        Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .transition(.opacity)
                     }
-                }
-                HStack(spacing: 8) {
                     Button { page.editing = .new(from: t, store: store) } label: { Label("New Theme", systemImage: "plus") }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).controlSize(.small)
                     Button("Edit…") { page.editing = .edit(t, store: store) }
+                        .controlSize(.small)
                         .disabled(t.isPreset)
                         .help(t.isPreset ? "Built-in themes can't be edited. Duplicate it or start a New Theme." : "Open the theme editor")
-                    Button("Duplicate") { duplicate(t, dock: id) }
-                    Button("Export…") { if let m = ThemeFiles.export(t) { page.status = m } }
-                    Button("Import…") { importFiles(ThemeFiles.chooseImports(), dock: id) }
                     Menu {
+                        Button("Duplicate") { duplicate(t, dock: id) }
+                        Button("Export…") { if let m = ThemeFiles.export(t) { page.status = m } }
+                        Button("Import…") { importFiles(ThemeFiles.chooseImports(), dock: id) }
+                        Divider()
                         Button("Rename…") { rename(t) }.disabled(!custom)
                         Button("Delete…", role: .destructive) { delete(t) }.disabled(!custom)
                         if store.config.docks.count > 1 {
@@ -698,16 +590,19 @@ struct ThemePage: View {
                                 store.config = c
                             }
                         }
-                    } label: { Text("More") }
-                        .menuStyle(.borderlessButton).fixedSize()
-                    Spacer()
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("Duplicate, export, import, rename, delete. You can also drop a .\(ThemeLibrary.fileExtension) file on this page.")
                 }
-                Text(page.status ?? "New Theme starts from the selected theme. Drop a .\(ThemeLibrary.fileExtension) file here to import it.")
-                    .font(.caption).foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: SK.s3)], spacing: SK.s3) {
+                    ForEach(store.allThemes) { p in
+                        presetCard(p, selected: p.id == t.id, dock: id)
+                    }
+                }
             }
 
-            Card(title: "Running Indicator") {
-                Row(title: "Style", subtitle: "Marks apps that are open, on the screen-edge side of the icon. Its color is part of the theme",
+            Card(title: "Running indicator") {
+                Row(title: "Style", info: "Marks apps that are open, on the screen-edge side of the icon. Its color is part of the theme.",
                     last: true) {
                     Picker("", selection: store.dockBinding(id, \.indicatorStyle)) {
                         ForEach(IndicatorStyle.allCases) { Text($0.title).tag($0) }
@@ -741,6 +636,7 @@ struct ThemePage: View {
             group.notify(queue: .main) { importFiles(urls, dock: id) }
             return true
         }
+        .onDisappear { page.status = nil }
         .sheet(item: $page.editing) { s in
             ThemeEditorView(session: s, dockID: id) { saved in
                 page.editing = nil
@@ -755,7 +651,7 @@ struct ThemePage: View {
     }
 
     private func rename(_ t: Theme) {
-        guard let name = promptText("Rename Theme", message: "Give the theme a new name.", value: t.name) else { return }
+        guard let name = promptText("Rename Theme", message: "", value: t.name) else { return }
         store.renameTheme(t.id, to: name)
     }
 
@@ -819,7 +715,31 @@ struct ThemePage: View {
     }
 }
 
-// MARK: - Dock page
+// MARK: - Layout page
+
+/// Visibility card: windows that fill or snap to the Dock's edge stop just before it (needs Accessibility).
+struct KeepWindowsClearRow: View {
+    let dockID: UUID
+    let edge: DockEdge
+    @ObservedObject var store = Store.shared
+    @ObservedObject var access = BadgeMonitor.shared
+
+    var body: some View {
+        let on = store.dock(dockID).keepWindowsClear
+        let place = edge == .bottom ? "above" : (edge == .top ? "below" : "beside")
+        Row(title: "Keep windows \(place) the Dock",
+            subtitle: on && !access.trusted ? "Needs Accessibility access" : nil,
+            info: "Windows that fill the screen or snap to its edge stop just before the Dock, like with the macOS Dock.",
+            last: true) {
+            HStack(spacing: 8) {
+                if on && !access.trusted {
+                    Button("Allow…") { access.requestAccess() }
+                }
+                Toggle("", isOn: store.dockBinding(dockID, \.keepWindowsClear)).labelsHidden().toggleStyle(.switch)
+            }
+        }
+    }
+}
 
 struct DockPage: View {
     @ObservedObject var store = Store.shared
@@ -861,14 +781,7 @@ struct DockPage: View {
                 set: { v in store.updateDock(id) { $0.magnifiedSize = $0.iconSize + v } })
     }
 
-    private func effectSubtitle(_ e: HoverEffect) -> String {
-        switch e {
-        case .wave: return "Icons near the pointer grow, like the macOS Dock"
-        case .zoom: return "Only the icon under the pointer grows"
-        case .lift: return "Icons rise towards the pointer without growing"
-        case .none: return "Icons stay still. Names still show on hover"
-        }
-    }
+    private let effectInfo = "Wave: icons near the pointer grow, like the macOS Dock. Zoom: only the icon under the pointer grows. Lift: icons rise without growing. None: icons stay still."
 
     var body: some View {
         let id = nav.dock
@@ -877,12 +790,13 @@ struct DockPage: View {
         let connected = Set(screens.compactMap { Displays.uuid($0) })
         let effect = d.effectiveHoverEffect
         let preset = DockSizePreset.matching(d)
-        VStack(alignment: .leading, spacing: 20) {
+        let accent = d.theme.accent.color
+        VStack(alignment: .leading, spacing: SK.s5) {
             DockLivePreview(dockID: id)
 
             Card(title: "Position") {
                 Row(title: "Screen", subtitle: d.screenMode == .specific && !connected.contains(d.screenID ?? "")
-                    ? "The screen is not connected. The Dock is hidden until it is reconnected" : nil) {
+                    ? "Not connected, Dock hidden" : nil) {
                     Picker("", selection: screenBinding(id)) {
                         Text(ScreenMode.main.title).tag(ScreenMode.main.rawValue)
                         Text(ScreenMode.pointer.title).tag(ScreenMode.pointer.rawValue)
@@ -898,49 +812,58 @@ struct DockPage: View {
                         }
                     }.labelsHidden().frame(width: 260)
                 }
-                Row(title: "Position", subtitle: d.edge == .floating ? "Floating: place the Dock anywhere on the screen"
-                    : (d.edge.isVertical ? "Icons stack from top to bottom along the side of the screen" : nil)) {
-                    Picker("", selection: store.dockBinding(id, \.edge)) {
-                        ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
+                HStack(alignment: .top, spacing: SK.s5) {
+                    VStack(spacing: 6) {
+                        EdgePicker(edge: store.dockBinding(id, \.edge), accent: accent)
+                        Text(d.edge.title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: SK.s3) {
+                        if d.edge == .floating {
+                            Field(title: "Position") {
+                                HStack(spacing: 6) {
+                                    Button {
+                                        withAnimation(.spring(duration: 0.35)) { store.updateDock(id) { $0.floatPositions = [:] } }
+                                    } label: { Label("Reset Position", systemImage: "arrow.counterclockwise") }
+                                    InfoTip(text: "Drag the handle ⠿ or the background between the icons. The position is remembered for each screen.")
+                                }
+                            }
+                        } else {
+                            Field(title: "Alignment") {
+                                Picker("", selection: store.dockBinding(id, \.align)) {
+                                    ForEach(DockAlign.allCases) { Text($0.title(for: d.edge)).tag($0) }
+                                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                            }
+                            Field(title: "Distance from edge") {
+                                HStack(spacing: SK.s2) {
+                                    Slider(value: store.dockBinding(id, \.distance), in: 0...60, step: 1).frame(width: 190)
+                                    Text("\(Int(d.distance)) pt").monospacedDigit().foregroundStyle(.secondary)
+                                        .frame(width: SK.sliderValue, alignment: .trailing)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                if d.edge == .floating {
-                    Row(title: "Move the Dock", subtitle: "Drag the handle ⠿ or the background between the icons. The position is remembered for each screen.",
-                        last: true) {
-                        Button {
-                            withAnimation(.spring(duration: 0.35)) { store.updateDock(id) { $0.floatPositions = [:] } }
-                        } label: { Label("Reset Position", systemImage: "arrow.counterclockwise") }
-                    }
-                } else {
-                    Row(title: "Alignment", subtitle: d.edge.isVertical ? "Where the Dock sits along the side of the screen" : nil) {
-                        Picker("", selection: store.dockBinding(id, \.align)) {
-                            ForEach(DockAlign.allCases) { Text($0.title(for: d.edge)).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                    }
-                    SliderRow(title: "Distance from edge", value: store.dockBinding(id, \.distance), range: 0...60,
+                .padding(.vertical, SK.s3)
+            }
+
+            Card(title: "Size") {
+                Row(title: "Size") {
+                    SizeChips(selection: preset, choose: { p in store.updateDock(id) { $0.apply(p) } }, accent: accent)
+                }
+                SliderRow(title: "Icon size", value: store.dockBinding(id, \.iconSize), range: 28...96, format: { "\(Int($0)) pt" },
+                          info: "Shrinks automatically when the Dock doesn't fit on the screen.")
+                ToggleRow(title: "Names on hover", isOn: store.dockBinding(id, \.showLabels))
+                ToggleRow(title: "+ button in the Dock", info: "Widgets and settings are also in the menu bar icon.", last: true,
+                          isOn: store.dockBinding(id, \.showAddButton))
+                AdvancedGroup(id: "layout.size") {
+                    SliderRow(title: "Spacing between items", value: store.dockBinding(id, \.spacing), range: 0...20,
                               format: { "\(Int($0)) pt" }, last: true)
                 }
             }
 
-            Card(title: "Size") {
-                Row(title: "Size", subtitle: "Sets icon size, magnified size and spacing together") {
-                    Picker("", selection: presetBinding(id)) {
-                        ForEach(DockSizePreset.presets + (preset == .custom ? [.custom] : [])) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: preset == .custom ? 340 : 280)
-                }
-                SliderRow(title: "Icon size", value: store.dockBinding(id, \.iconSize), range: 28...96, format: { "\(Int($0)) pt" },
-                          subtitle: "Shrinks automatically when the Dock doesn't fit on the screen")
-                SliderRow(title: "Spacing between items", value: store.dockBinding(id, \.spacing), range: 0...20, format: { "\(Int($0)) pt" })
-                Row(title: "Show names on hover", subtitle: d.edge.isVertical ? "Beside the icon in a vertical Dock" : nil) {
-                    Toggle("", isOn: store.dockBinding(id, \.showLabels)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Show the + button in the Dock", subtitle: "Widgets and settings are also in the menu bar icon", last: true) {
-                    Toggle("", isOn: store.dockBinding(id, \.showAddButton)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-
-            Card(title: "Hover Effect") {
-                Row(title: "Effect", subtitle: effectSubtitle(effect), last: effect == .none) {
+            Card(title: "Motion") {
+                Row(title: "Hover effect", info: effectInfo) {
                     Picker("", selection: effectBinding(id)) {
                         ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
@@ -952,59 +875,57 @@ struct DockPage: View {
                 if effect == .lift {
                     SliderRow(title: "Lift height", value: liftBinding(id), range: 4...60, format: { "\(Int($0)) pt" })
                 }
-                if effect == .wave || effect == .lift {
-                    SliderRow(title: "Wave width", value: store.dockBinding(id, \.waveWidth), range: 1.5...5, step: 0.1,
-                              format: { String(format: "%.1f×", $0) },
-                              subtitle: "How far the effect reaches on each side of the pointer, in icon sizes")
-                }
+                ToggleRow(title: "Bounce when opening an app", last: true, isOn: store.dockBinding(id, \.bounceOnLaunch))
                 if effect != .none {
-                    SliderRow(title: "Animation speed", value: store.dockBinding(id, \.hoverSpeed), range: 0.3...3, step: 0.1,
-                              format: { String(format: "%.1f×", $0) }, last: true,
-                              subtitle: "How quickly icons respond to the pointer and settle again")
+                    AdvancedGroup(id: "layout.motion") {
+                        if effect == .wave || effect == .lift {
+                            SliderRow(title: "Wave width", value: store.dockBinding(id, \.waveWidth), range: 1.5...5, step: 0.1,
+                                      format: { String(format: "%.1f×", $0) },
+                                      info: "How far the effect reaches on each side of the pointer, in icon sizes.")
+                        }
+                        SliderRow(title: "Animation speed", value: store.dockBinding(id, \.hoverSpeed), range: 0.3...3, step: 0.1,
+                                  format: { String(format: "%.1f×", $0) }, last: true,
+                                  info: "How quickly icons respond to the pointer and settle again.")
+                    }
                 }
             }
 
             Card(title: "Visibility") {
                 let clearRow = d.effectiveVisibility == .always && d.edge != .floating
-                Row(title: "When the Dock is shown",
-                    subtitle: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out"
-                        : d.effectiveVisibility == .intellihide ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it"
-                        : nil,
-                    last: !d.effectiveVisibility.hidesAtEdge && !clearRow) {
+                Row(title: "Show the Dock",
+                    info: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out."
+                        : (d.effectiveVisibility == .intellihide
+                           ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it."
+                           : "Auto-hide shows the Dock when the pointer rests at the screen edge."),
+                    last: true) {
                     Picker("", selection: Binding(get: { store.dock(id).effectiveVisibility },
                                                   set: { v in store.updateDock(id) { $0.visibility = v } })) {
                         ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { Text($0.title).tag($0) }
-                    }.labelsHidden().frame(width: 300)
+                    }.labelsHidden().frame(width: 260)
                 }
                 if clearRow {
+                    Divider().opacity(0.6)
                     KeepWindowsClearRow(dockID: id, edge: d.edge)
                 }
-                if d.effectiveVisibility.hidesAtEdge {
-                    SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,
-                              format: { String(format: "%.2f s", $0) })
-                    SliderRow(title: "Delay before hiding", value: store.dockBinding(id, \.hideDelay), range: 0...2, step: 0.05,
-                              format: { String(format: "%.2f s", $0) })
-                    SliderRow(title: "Activation zone", value: store.dockBinding(id, \.triggerSize), range: 1...40,
-                              format: { "\(Int($0)) px" },
-                              subtitle: d.edge.isVertical ? "Push the pointer against the \(d.edge.title.lowercased()) edge of the screen" : nil)
-                    Row(title: "Show an indicator at the edge when the Dock is hidden", last: true) {
-                        Toggle("", isOn: store.dockBinding(id, \.showEdgeHint)).labelsHidden().toggleStyle(.switch)
+                AdvancedGroup(id: "layout.visibility") {
+                    if d.effectiveVisibility.hidesAtEdge {
+                        SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,
+                                  format: { String(format: "%.2f s", $0) })
+                        SliderRow(title: "Delay before hiding", value: store.dockBinding(id, \.hideDelay), range: 0...2, step: 0.05,
+                                  format: { String(format: "%.2f s", $0) })
+                        SliderRow(title: "Activation zone", value: store.dockBinding(id, \.triggerSize), range: 1...40,
+                                  format: { "\(Int($0)) px" },
+                                  info: d.edge.isVertical ? "Push the pointer against the \(d.edge.title.lowercased()) edge of the screen." : nil)
+                        ToggleRow(title: "Edge indicator while hidden", isOn: store.dockBinding(id, \.showEdgeHint))
                     }
-                }
-            }
-
-            Card(title: "Animation") {
-                Row(title: "Show and hide", subtitle: d.showAnimation == .slide
-                    ? (d.edge == .floating ? "Floating Docks fade in place" : "Slides in from the edge of the screen")
-                    : (d.showAnimation == .fade ? "Fades in place" : "Grows from the edge of the screen")) {
-                    Picker("", selection: store.dockBinding(id, \.showAnimation)) {
-                        ForEach(ShowAnimation.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-                }
-                SliderRow(title: "Show and hide speed", value: store.dockBinding(id, \.showAnimationSpeed), range: 0.3...3, step: 0.1,
-                          format: { String(format: "%.1f×", $0) })
-                Row(title: "Bounce when opening an app", subtitle: "The icon bounces until the app has started", last: true) {
-                    Toggle("", isOn: store.dockBinding(id, \.bounceOnLaunch)).labelsHidden().toggleStyle(.switch)
+                    Row(title: "Show and hide",
+                        info: d.edge == .floating ? "Floating Docks fade in place." : nil) {
+                        Picker("", selection: store.dockBinding(id, \.showAnimation)) {
+                            ForEach(ShowAnimation.allCases) { Text($0.title).tag($0) }
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                    }
+                    SliderRow(title: "Show and hide speed", value: store.dockBinding(id, \.showAnimationSpeed), range: 0.3...3, step: 0.1,
+                              format: { String(format: "%.1f×", $0) }, last: true)
                 }
             }
         }
@@ -1165,19 +1086,19 @@ struct ContentOptionsCard: View {
 
     var body: some View {
         let id = nav.dock
-        Card(title: "Profile & Running Apps") {
-            Row(title: "Profile name", subtitle: "The Profile this Dock shows") {
+        Card(title: "Profile") {
+            Row(title: "Name") {
                 TextField("Name", text: Binding(
                     get: { store.profile(forDock: id).name },
                     set: { store.config.profiles[store.profileIndex(forDock: id)].name = String($0.prefix(24)) }))
                     .textFieldStyle(.roundedBorder).frame(width: 180)
             }
-            Row(title: "Can switch Profile", subtitle: "Profile switcher, swipe and ⌃⌥⌘1–9. Turn off to lock the Dock to its Profile.") {
-                Toggle("", isOn: store.dockBinding(id, \.allowProfileSwitch)).labelsHidden().toggleStyle(.switch)
-            }
-            Row(title: "Show running apps that are not kept in the Dock", last: true) {
-                Toggle("", isOn: store.dockBinding(id, \.showRunning)).labelsHidden().toggleStyle(.switch)
-            }
+            ToggleRow(title: "Can switch Profile",
+                      info: "Profile switcher, swipe and ⌃⌥⌘1–9. Turn off to lock the Dock to its Profile.",
+                      isOn: store.dockBinding(id, \.allowProfileSwitch))
+            ToggleRow(title: "Show other running apps",
+                      info: "Apps that are open but not kept in the Dock appear at its end.", last: true,
+                      isOn: store.dockBinding(id, \.showRunning))
         }
     }
 }
@@ -1188,95 +1109,92 @@ struct GeneralPage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var login = LoginModel.shared
 
+    /// Chip names for the app context menu (the menu's own names are longer).
+    private func chipTitle(_ i: AppMenuItem) -> String {
+        switch i {
+        case .title: return "App name"
+        case .open: return "Open"
+        case .closeWindows: return "Close windows"
+        case .hide: return "Hide"
+        case .quit: return "Quit"
+        case .forceQuit: return "Force Quit"
+        case .reveal: return "Show in Finder"
+        case .keepRemove: return "Keep in Dock"
+        case .dockMenu: return "DockDock menu"
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: SK.s5) {
             SetupCard()
-            Card(title: "System") {
-                Row(title: "Open DockDock at login", subtitle: login.error) {
-                    Toggle("", isOn: Binding(get: { login.enabled }, set: { login.set($0) })).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Show icon in the menu bar", subtitle: "Widgets, themes, profiles and settings. Without the icon: right-click the Dock", last: true) {
-                    Toggle("", isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
-                        store.config.settings.showMenuBarIcon = $0
-                        AppDelegate.shared.updateStatusItem()
-                    })).labelsHidden().toggleStyle(.switch)
-                }
-            }
-            Card(title: "macOS Dock") {
-                Row(title: "Replace the macOS Dock", subtitle: "Hides it completely while DockDock is running, including bouncing icons") {
-                    Toggle("", isOn: Binding(
-                        get: { store.settings.replaceSystemDock },
-                        set: { on in
-                            store.config.settings.replaceSystemDock = on
-                            on ? SystemDock.hide() : SystemDock.restore()
-                        })).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Restore the macOS Dock now", last: true) {
-                    Button("Restore") {
-                        store.config.settings.replaceSystemDock = false
-                        SystemDock.restore()
-                    }
-                }
-            }
-            Card(title: "Apps") {
-                Row(title: "Clicking the active app hides it") {
-                    Toggle("", isOn: store.binding(\.clickActiveToHide)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Drag an item out of the Dock to remove it",
-                    subtitle: "If you drop it on another Dock, it moves there", last: true) {
-                    Toggle("", isOn: store.binding(\.dragOutToRemove)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-            Card(title: "Profiles") {
-                Row(title: "Show the Profile switcher when the pointer is over a Dock",
-                    subtitle: "Only on Docks that can switch Profile (Content page)") {
-                    Toggle("", isOn: store.binding(\.showProfileSwitcher)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Swipe sideways on a Dock to switch Profile", last: true) {
-                    Toggle("", isOn: store.binding(\.scrollToSwitchProfile)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-            Card(title: "Notifications") {
-                Row(title: "Show badges on app icons", subtitle: "Unread messages in Teams, Outlook, etc.") {
-                    Toggle("", isOn: store.binding(\.showBadges)).labelsHidden().toggleStyle(.switch)
-                }
-                Row(title: "Briefly show the Dock and bounce the icon on new notifications",
-                    subtitle: "Applies to the Docks that contain the app", last: true) {
-                    Toggle("", isOn: store.binding(\.peekOnBadge)).labelsHidden().toggleStyle(.switch)
-                }
-            }
-            Card(title: "Window Previews") {
-                Row(title: "Window previews", subtitle: "Hover over an open app to see its windows (needs Screen Recording for thumbnails)") {
-                    Toggle("", isOn: store.binding(\.windowPreviews)).labelsHidden().toggleStyle(.switch)
-                }
-                SliderRow(title: "Preview delay", value: store.binding(\.windowPreviewDelay), range: 0.3...3, step: 0.1,
-                          format: { String(format: "%.1f s", $0) }, last: true,
-                          subtitle: "How long to hover before the windows appear")
-                    .disabled(!store.settings.windowPreviews)
-                    .opacity(store.settings.windowPreviews ? 1 : 0.5)
-            }
-            Card(title: "App context menu") {
-                ForEach(Array(AppMenuItem.allCases.enumerated()), id: \.element.id) { i, item in
-                    Row(title: item.title, subtitle: item.subtitle, last: i == AppMenuItem.allCases.count - 1) {
+
+            Card(title: "Startup") {
+                ToggleRow(title: "Open at login", subtitle: login.error,
+                          isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
+                ToggleRow(title: "Menu bar icon", info: "Widgets, themes, profiles and settings. Without it: right-click the Dock.",
+                          isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
+                              store.config.settings.showMenuBarIcon = $0
+                              AppDelegate.shared.updateStatusItem()
+                          }))
+                Row(title: "Replace the macOS Dock",
+                    info: "Hides it completely while DockDock is running, including bouncing icons. Restore brings it back now.",
+                    last: true) {
+                    HStack(spacing: SK.s2) {
+                        Button("Restore") {
+                            store.config.settings.replaceSystemDock = false
+                            SystemDock.restore()
+                        }
+                        .controlSize(.small)
                         Toggle("", isOn: Binding(
-                            get: { store.settings.appMenuHas(item) },
+                            get: { store.settings.replaceSystemDock },
                             set: { on in
-                                var list = store.settings.appMenu.filter { $0 != item }
-                                if on { list.append(item) }
-                                store.config.settings.appMenu = AppMenuItem.allCases.filter(list.contains)
+                                store.config.settings.replaceSystemDock = on
+                                on ? SystemDock.hide() : SystemDock.restore()
                             })).labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
-            HStack {
-                Text("The menu only shows what you have turned on. With Accessibility access it also lists the app’s open windows at the top. “Open” is always shown for apps that are not running.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Defaults") { store.config.settings.appMenu = AppMenuItem.defaults }
-                    .controlSize(.small)
+
+            Card(title: "Behaviour") {
+                ToggleRow(title: "Click the active app to hide it", isOn: store.binding(\.clickActiveToHide))
+                ToggleRow(title: "Drag an item out to remove it", info: "If you drop it on another Dock, it moves there.",
+                          isOn: store.binding(\.dragOutToRemove))
+                ToggleRow(title: "Profile switcher on hover", info: "Only on Docks that can switch Profile (Content page).",
+                          isOn: store.binding(\.showProfileSwitcher))
+                ToggleRow(title: "Swipe sideways to switch Profile", last: true, isOn: store.binding(\.scrollToSwitchProfile))
             }
-            .padding(.horizontal, 4)
-            .padding(.top, -12)
+
+            Card(title: "Notifications & previews") {
+                ToggleRow(title: "Badges on app icons", info: "Unread messages in Teams, Outlook and the like.",
+                          isOn: store.binding(\.showBadges))
+                ToggleRow(title: "Peek and bounce on new notifications",
+                          info: "Briefly shows the Dock and bounces the icon, on the Docks that contain the app.",
+                          isOn: store.binding(\.peekOnBadge))
+                ToggleRow(title: "Window previews",
+                          info: "Hover over an open app to see its windows. Thumbnails need Screen Recording.",
+                          isOn: store.binding(\.windowPreviews))
+                SliderRow(title: "Preview delay", value: store.binding(\.windowPreviewDelay), range: 0.3...3, step: 0.1,
+                          format: { String(format: "%.1f s", $0) }, last: true)
+                    .disabled(!store.settings.windowPreviews)
+                    .opacity(store.settings.windowPreviews ? 1 : 0.5)
+            }
+
+            Card(title: "App context menu", accessory: {
+                HStack(spacing: SK.s2) {
+                    InfoTip(text: "The menu only shows what you turn on. With Accessibility access it also lists the app’s open windows at the top. “Open” is always shown for apps that are not running.")
+                    Button("Defaults") { store.config.settings.appMenu = AppMenuItem.defaults }
+                        .controlSize(.small)
+                        .disabled(store.settings.appMenu == AppMenuItem.defaults)
+                }
+            }) {
+                ToggleGrid(items: AppMenuItem.allCases, title: chipTitle, help: { $0.subtitle },
+                           isOn: { store.settings.appMenuHas($0) },
+                           set: { item, on in
+                               var list = store.settings.appMenu.filter { $0 != item }
+                               if on { list.append(item) }
+                               store.config.settings.appMenu = AppMenuItem.allCases.filter(list.contains)
+                           })
+            }
         }
     }
 }
@@ -1286,47 +1204,68 @@ struct GeneralPage: View {
 struct ShortcutsPage: View {
     @ObservedObject var store = Store.shared
 
+    private let gestures: [(symbol: String, gesture: String, action: String)] = [
+        ("hand.draw", "Swipe sideways", "Switch Profile"),
+        ("arrow.left.and.right", "Drag an icon", "Reorder"),
+        ("rectangle.on.rectangle", "Drag to another Dock", "Move"),
+        ("square.and.arrow.down", "Drop an app or folder", "Add"),
+        ("doc.on.doc", "Drop files on an icon", "Open with it"),
+        ("speaker.wave.2", "Scroll on audio widget", "Volume"),
+        ("cursorarrow.click.2", "Right-click", "More options"),
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: SK.s5) {
             Card(title: "Keyboard") {
-                Row(title: "Global shortcuts") {
-                    Toggle("", isOn: Binding(get: { store.settings.hotkeysEnabled }, set: {
-                        store.config.settings.hotkeysEnabled = $0
-                        AppDelegate.shared.registerHotkeys()
-                    })).labelsHidden().toggleStyle(.switch)
-                }
+                ToggleRow(title: "Global shortcuts", isOn: Binding(get: { store.settings.hotkeysEnabled }, set: {
+                    store.config.settings.hotkeysEnabled = $0
+                    AppDelegate.shared.registerHotkeys()
+                }))
                 Row(title: "Show / hide all Docks") { KeyCaps(keys: ["⌃", "⌥", "⌘", "D"]) }
-                Row(title: "Keyboard access",
-                    subtitle: "Puts the keyboard on the Dock under the pointer, like ⌃Fn A on the macOS Dock. ← → move (↑ ↓ on a side Dock), Return or Space opens, ↑ opens the menu (↓ on a top Dock), type a name to jump to it, Esc leaves.") {
-                    Toggle("", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
-                        store.config.settings.keyboardAccess = $0
-                        AppDelegate.shared.registerHotkeys()
-                    })).labelsHidden().toggleStyle(.switch)
-                }
-                if store.settings.keyboardAccess {
-                    Row(title: "Keyboard access shortcut", subtitle: "Click it to record another. Needs ⌃, ⌥ or ⌘.") {
-                        ShortcutRecorder(shortcut: Binding(get: { store.settings.keyboardShortcut }, set: {
-                            store.config.settings.keyboardShortcut = $0
-                        }))
-                    }
-                }
-                Row(title: "Edit the Docks on screen",
-                    subtitle: "Items wiggle: drag to reorder, × removes, click to rename or tint. Esc finishes.") {
+                Row(title: "Edit Docks on screen",
+                    info: "Items wiggle: drag to reorder, × removes, click to rename or tint. Esc finishes.") {
                     KeyCaps(keys: ["⌃", "⌥", "⌘", "E"])
                 }
                 Row(title: "Switch to Profile 1–9",
-                    subtitle: "In the Dock under the pointer, otherwise the first Dock that can switch Profile", last: true) {
+                    info: "In the Dock under the pointer, otherwise the first Dock that can switch Profile.") {
                     KeyCaps(keys: ["⌃", "⌥", "⌘", "1…9"])
                 }
+                Row(title: "Keyboard access",
+                    info: "Puts the keyboard on the Dock under the pointer, like ⌃Fn A on the macOS Dock. ← → move (↑ ↓ on a side Dock), Return or Space opens, ↑ opens the menu (↓ on a top Dock), type a name to jump to it, Esc leaves.",
+                    last: true) {
+                    HStack(spacing: SK.s3) {
+                        if store.settings.keyboardAccess {
+                            ShortcutRecorder(shortcut: Binding(get: { store.settings.keyboardShortcut }, set: {
+                                store.config.settings.keyboardShortcut = $0
+                            }))
+                            .help("Click to record another shortcut. Needs ⌃, ⌥ or ⌘.")
+                        }
+                        Toggle("", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
+                            store.config.settings.keyboardAccess = $0
+                            AppDelegate.shared.registerHotkeys()
+                        })).labelsHidden().toggleStyle(.switch)
+                    }
+                }
             }
-            Card(title: "Mouse & Trackpad") {
-                Row(title: "Switch Profile") { Text("Swipe sideways on the Dock").foregroundStyle(.secondary) }
-                Row(title: "Reorder") { Text("Drag the icon").foregroundStyle(.secondary) }
-                Row(title: "Move to another Dock") { Text("Drag the icon over to the other Dock").foregroundStyle(.secondary) }
-                Row(title: "Add") { Text("Drop an app or folder on the Dock").foregroundStyle(.secondary) }
-                Row(title: "Open files in an app") { Text("Drop files on the app icon").foregroundStyle(.secondary) }
-                Row(title: "Adjust volume") { Text("Scroll over the audio widget").foregroundStyle(.secondary) }
-                Row(title: "More options", last: true) { Text("Right-click").foregroundStyle(.secondary) }
+
+            Card(title: "Mouse & trackpad") {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: SK.s3), GridItem(.flexible())], alignment: .leading, spacing: SK.s3) {
+                    ForEach(gestures, id: \.gesture) { g in
+                        HStack(spacing: 10) {
+                            Image(systemName: g.symbol)
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 28, height: 28)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.opacity(0.12)))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(g.gesture).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Text(g.action).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+                .padding(.vertical, SK.s3)
             }
         }
     }
@@ -1367,20 +1306,18 @@ struct AboutPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 16) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("DockDock").font(.system(size: 22, weight: .bold, design: .rounded))
-                    Text("A Dock for macOS with widgets, profiles, themes and multiple Docks.").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: SK.s5) {
+            HStack(spacing: SK.s4) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("DockDock").font(.system(size: 20, weight: .bold, design: .rounded))
                     Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Card(title: "Updates") {
-                Row(title: "Check for updates automatically",
-                    subtitle: "Once a day from GitHub. An update is only installed if it’s signed like this copy.") {
-                    Toggle("", isOn: $updater.automatic).labelsHidden().toggleStyle(.switch)
-                }
+                ToggleRow(title: "Check automatically",
+                          info: "Once a day from GitHub. An update is only installed if it’s signed like this copy.",
+                          isOn: $updater.automatic)
                 Row(title: updateStatus, last: true) {
                     if case .available(let r) = updater.status {
                         Button("Install and Relaunch") { Task { await updater.install(r) } }
@@ -1391,7 +1328,8 @@ struct AboutPage: View {
                 }
             }
             Card(title: "Data") {
-                Row(title: "Import apps from the macOS Dock", subtitle: "Creates a new Profile and shows it in “\(store.dock(nav.dock).name)”") {
+                Row(title: "Import from the macOS Dock",
+                    info: "Creates a new Profile and shows it in “\(store.dock(nav.dock).name)”.") {
                     Button("Import") {
                         let items = Store.systemDockItems()
                         guard !items.isEmpty else { return }
@@ -1405,7 +1343,7 @@ struct AboutPage: View {
                         NSWorkspace.shared.activateFileViewerSelecting([Store.configURL])
                     }
                 }
-                Row(title: "Reset everything", subtitle: "Docks, profiles, themes and settings", last: true) {
+                Row(title: "Reset everything", info: "Docks, profiles, themes and settings.", last: true) {
                     Button("Reset…", role: .destructive) {
                         let a = NSAlert()
                         a.messageText = "Reset DockDock?"

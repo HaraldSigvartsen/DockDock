@@ -467,14 +467,14 @@ struct StackSettingsRows: View {
     private var item: DockItem? { store.config.profiles.lazy.flatMap(\.items).first { $0.id == itemID } }
 
     var body: some View {
-        Row(title: "Display as", subtitle: "How the folder opens. A fan needs the Dock at the bottom; Automatic fans out few items and shows a grid for many") {
+        Row(title: "Display as", info: "How the folder opens. A fan needs the Dock at the bottom; Automatic fans out few items and shows a grid for many.") {
             Picker("", selection: Binding(get: { item?.resolvedStackStyle ?? .automatic },
                                           set: { setStackStyle(itemID, $0) })) {
                 ForEach(StackStyle.allCases) { Text($0.title).tag($0) }
             }
             .labelsHidden().frame(width: 140)
         }
-        Row(title: "Sort by", subtitle: "The order of the items in the folder") {
+        Row(title: "Sort by") {
             Picker("", selection: Binding(get: { item?.resolvedStackSort ?? .dateAdded },
                                           set: { setStackSort(itemID, $0) })) {
                 ForEach(StackSort.allCases) { Text($0.title).tag($0) }

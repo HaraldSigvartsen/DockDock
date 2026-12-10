@@ -57,11 +57,11 @@ enum SetupChecklist {
     static func rows(_ s: SetupState) -> [SetupRow] {
         [
             SetupRow(item: .accessibility, title: "Accessibility",
-                     detail: "Shows badges, lists an app’s windows in its menu and keeps windows clear of the Dock. Without it the Dock works as usual, just without those.",
+                     detail: "Badges, window lists, clear windows",
                      on: s.accessibility,
                      action: s.accessibility ? nil : .openAccessibilityPane, button: s.accessibility ? nil : "Open Settings…"),
             SetupRow(item: .notifications, title: "Notifications",
-                     detail: "Tells you when a new version of DockDock is ready. Without it you get an alert in the app instead.",
+                     detail: "Tells you about updates",
                      on: s.notifications == .allowed,
                      action: {
                          switch s.notifications {
@@ -78,11 +78,11 @@ enum SetupChecklist {
                          }
                      }()),
             SetupRow(item: .login, title: "Open at login",
-                     detail: "DockDock is already there when you log in. Without it, open it yourself after a restart.",
+                     detail: "Starts with your Mac",
                      on: s.login,
                      action: s.login ? nil : .enableLogin, button: s.login ? nil : "Turn on"),
             SetupRow(item: .hideDock, title: "Hide the macOS Dock",
-                     detail: "Hides the original Dock while DockDock runs and brings it back when you quit. Without it both Docks show. You can turn it off again below, under macOS Dock.",
+                     detail: "Only DockDock shows",
                      on: s.hideDock,
                      action: s.hideDock ? nil : .enableHideDock, button: s.hideDock ? nil : "Turn on"),
         ]
@@ -221,7 +221,7 @@ private struct SetupRowView: View {
     let perform: (SetupAction) -> Void
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
                 Image(systemName: row.on ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(row.on ? Color.green : Color.secondary)
                     .font(.title3)
@@ -229,14 +229,13 @@ private struct SetupRowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title)
                     Text(row.detail).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
                 if let action = row.action, let button = row.button {
                     Button(button) { perform(action) }
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             if !last { Divider().opacity(0.6) }
         }
     }

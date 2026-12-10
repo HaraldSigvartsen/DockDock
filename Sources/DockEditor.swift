@@ -14,14 +14,14 @@ struct DockEditorView: View {
     var body: some View {
         // Falls back to the first dock if this one was deleted.
         let id = store.dock(dockID).id
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: SK.s5) {
             DEProfileBar(dockID: id)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 DEStage(dockID: id)
-                DEHints()
+                DECaption()
             }
             DEInspector(dockID: id)
-            DEPalette(dockID: id)
+            WidgetStrip(dockID: id)
         }
         .background(DEWindowReader { DEModel.shared.window = $0 }.frame(width: 0, height: 0))
         .onAppear { DEModel.shared.attach(id) }
@@ -62,7 +62,7 @@ final class DEModel: ObservableObject {
     @Published var dragging: DEDrag?
     @Published var insertion: DEInsertion?
     @Published var trashHot = false
-    @Published var category: String = DEModel.categories.first ?? "Mac"
+    @Published var category: String = DEModel.categories.contains("Time & Calendar") ? "Time & Calendar" : (DEModel.categories.first ?? "Mac")
     private(set) var dockID: UUID?
     /// The settings window, so Delete only acts there.
     weak var window: NSWindow?
@@ -668,25 +668,13 @@ private struct DETrashTarget: View {
     }
 }
 
-private struct DEHints: View {
+/// A single quiet line under the stage while nothing is selected (the selection card says the rest).
+private struct DECaption: View {
+    @ObservedObject var model = DEModel.shared
     var body: some View {
-        HStack(spacing: 14) {
-            hint("hand.point.up.left", "Drag to reorder")
-            hint("cursorarrow.click", "Click to select")
-            hint("delete.left", "Delete removes")
-            hint("plus.rectangle.on.rectangle", "Drag widgets in from below")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 4)
-    }
-
-    private func hint(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10))
-            Text(text).font(.caption)
-        }
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+        Text(model.selection == nil ? "Click an icon to edit it" : " ")
+            .font(.system(size: 11)).foregroundStyle(.tertiary)
+            .padding(.leading, 4)
     }
 }
 
@@ -773,25 +761,7 @@ private struct DEInspector: View {
         }
     }
 
-    private var placeholder: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "cursorarrow.click.2")
-                .font(.system(size: 17))
-                .foregroundStyle(.secondary)
-                .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("No item selected").font(.system(size: 13, weight: .semibold))
-                Text("Click an item in the Dock above to change its label or icon tint, or to remove it")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.025)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Color.primary.opacity(0.13), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-    }
+    private var placeholder: some View { EmptyView() }
 
     @ViewBuilder private func itemCard(_ item: DockItem) -> some View {
         let label = item.config?["label"] ?? ""
@@ -799,7 +769,7 @@ private struct DEInspector: View {
             header(item: item, title: label.isEmpty ? item.displayName : label, subtitle: subtitle(item))
             switch item.kind {
             case .app, .folder:
-                Row(title: "Label", subtitle: "Shown when you point at the icon. Leave empty to use the name") {
+                Row(title: "Label", info: "Shown when you point at the icon. Leave empty to use the name.") {
                     TextField(item.displayName, text: Binding(
                         get: { store.profile(forDock: dockID).items.first { $0.id == item.id }?.config?["label"] ?? "" },
                         set: { deSetConfig(item.id, "label", String($0.prefix(40))) }))
@@ -807,13 +777,16 @@ private struct DEInspector: View {
                         .frame(width: 200)
                 }
                 if item.kind == .folder { StackSettingsRows(itemID: item.id) }
-                Row(title: "Icon tint", subtitle: item.config?["tint"] == nil ? "Original colors" : "Shades of one color") {
+                Row(title: "Icon tint", last: true) {
                     DETintPicker(itemID: item.id, hex: item.config?["tint"], accent: store.dock(dockID).theme.accent.color)
                 }
-                SliderRow(title: "Saturation", value: itemColorBinding(item.id, "saturation", neutral: 1, range: 0...2),
-                          range: 0...2, step: 0.05, format: saturationText, subtitle: "This icon only, on top of the theme")
-                SliderRow(title: "Brightness", value: itemColorBinding(item.id, "brightness", neutral: 0, range: -0.5...0.5),
-                          range: -0.5...0.5, step: 0.02, format: brightnessText)
+                AdvancedGroup(id: "content.item") {
+                    SliderRow(title: "Saturation", value: itemColorBinding(item.id, "saturation", neutral: 1, range: 0...2),
+                              range: 0...2, step: 0.05, format: saturationText, info: "This icon only, on top of the theme.")
+                    SliderRow(title: "Brightness", value: itemColorBinding(item.id, "brightness", neutral: 0, range: -0.5...0.5),
+                              range: -0.5...0.5, step: 0.02, format: brightnessText, last: true)
+                }
+                Divider().opacity(0.6)
                 footer {
                     Button { reveal(item.path) } label: { Label("Show in Finder", systemImage: "folder") }
                     Spacer()
@@ -822,20 +795,16 @@ private struct DEInspector: View {
             case .widget:
                 if item.widget == .trash {
                     SliderRow(title: "Saturation", value: itemColorBinding(item.id, "saturation", neutral: 1, range: 0...2),
-                              range: 0...2, step: 0.05, format: saturationText, subtitle: "This icon only, on top of the theme")
+                              range: 0...2, step: 0.05, format: saturationText)
                     SliderRow(title: "Brightness", value: itemColorBinding(item.id, "brightness", neutral: 0, range: -0.5...0.5),
                               range: -0.5...0.5, step: 0.02, format: brightnessText)
                 }
                 footer {
-                    Text("Drag the widget in the Dock to move it")
-                        .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button(role: .destructive) { model.remove(item.id) } label: { Label("Remove from Dock", systemImage: "minus.circle") }
                 }
             case .separator:
                 footer {
-                    Text("Separators group items in the Dock")
-                        .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button(role: .destructive) { model.remove(item.id) } label: { Label("Remove", systemImage: "minus.circle") }
                 }
@@ -985,103 +954,6 @@ struct DETintPicker: View {
     }
 }
 
-// MARK: - Palette
-
-private struct DEPalette: View {
-    let dockID: UUID
-    @ObservedObject var store = Store.shared
-    @ObservedObject var model = DEModel.shared
-
-    var body: some View {
-        let inDock = Set(store.profile(forDock: dockID).items.compactMap(\.widget))
-        let cat = DEModel.categories.contains(model.category) ? model.category : (DEModel.categories.first ?? "")
-        let accent = store.dock(dockID).theme.accent.color
-        Card(title: "Add to Dock") {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
-                    ForEach(DEModel.categories, id: \.self) { c in
-                        let on = c == cat
-                        Button {
-                            withAnimation(.easeOut(duration: 0.15)) { model.category = c }
-                        } label: {
-                            Text(c)
-                                .font(.system(size: 11, weight: .semibold))
-                                .lineLimit(1)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .foregroundStyle(on ? Color.white : Color.primary)
-                                .background(Capsule().fill(on ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.06))))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer(minLength: 0)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 8)], spacing: 8) {
-                    ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in
-                        DEPaletteChip(symbol: w.symbol, title: w.title, color: deCategoryColor(cat), added: inDock.contains(w))
-                            .onTapGesture { model.insert(.widget(w), into: dockID, at: nil) }
-                            .onDrag {
-                                DEModel.shared.beginDrag(.widget(w))
-                                return NSItemProvider(object: ("dockdock-widget:" + w.rawValue) as NSString)
-                            }
-                            .help("Drag \(w.title) into the Dock, or click to add it at the end")
-                    }
-                }
-                Divider().opacity(0.6)
-                HStack(spacing: 8) {
-                    DEPaletteChip(symbol: "line.diagonal", title: "Separator", color: .gray, added: false)
-                        .frame(width: 126)
-                        .onTapGesture { model.insert(.separator, into: dockID, at: nil) }
-                        .onDrag {
-                            DEModel.shared.beginDrag(.separator)
-                            return NSItemProvider(object: "dockdock-separator" as NSString)
-                        }
-                        .help("Drag a separator into the Dock, or click to add it at the end")
-                    Button { AppDelegate.shared.pickAndAdd(dock: dockID) } label: {
-                        Label("Add App or Folder…", systemImage: "app.badge.plus")
-                    }
-                    Button { WidgetGalleryWindow.shared.show(dock: dockID) } label: {
-                        Label("Widget Gallery…", systemImage: "square.grid.2x2")
-                    }
-                    Spacer(minLength: 8)
-                    Text("Drag into the Dock or click to add")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .padding(.vertical, 12)
-        }
-    }
-}
-
-private struct DEPaletteChip: View {
-    let symbol: String
-    let title: String
-    let color: Color
-    let added: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color.gradient))
-            Text(title).font(.system(size: 12)).lineLimit(1)
-            Spacer(minLength: 0)
-            if added {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .help("Already in this Dock")
-            }
-        }
-        .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-}
-
 // MARK: - Helpers
 
 /// Reports the window the editor is in (an empty, zero-sized AppKit view).
@@ -1127,7 +999,7 @@ func deHex(_ c: Color) -> String {
     return String(format: "#%02X%02X%02X", byte(ns.redComponent), byte(ns.greenComponent), byte(ns.blueComponent))
 }
 
-private func deCategoryColor(_ category: String) -> Color {
+func deCategoryColor(_ category: String) -> Color {
     switch category {
     case "Work & AI": return .indigo
     case "Time & Calendar": return .orange
