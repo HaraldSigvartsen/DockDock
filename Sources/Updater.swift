@@ -123,7 +123,18 @@ final class Updater: ObservableObject {
         guard UserDefaults.standard.string(forKey: Keys.notified) != r.version else { return }
         UserDefaults.standard.set(r.version, forKey: Keys.notified)
         if await UpdateNotifier.shared.post(r) { return }
-        offer(r)
+        offerOutsideFullScreen(r)
+    }
+
+    /// The alert activates DockDock, which would pull someone out of a full-screen app; it waits until none is on screen.
+    private func offerOutsideFullScreen(_ r: Release) {
+        guard FullScreenWatch.shared.anyFullScreen else { offer(r); return }
+        var token: NSObjectProtocol?
+        token = NotificationCenter.default.addObserver(forName: FullScreenWatch.didChange, object: nil, queue: .main) { [weak self] _ in
+            guard !FullScreenWatch.shared.anyFullScreen else { return }
+            if let t = token { NotificationCenter.default.removeObserver(t) }
+            Task { @MainActor in self?.offer(r) }
+        }
     }
 
     func offer(_ r: Release) {

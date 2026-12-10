@@ -38,7 +38,7 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 ## Parked / needs Harald
 
-- Full-screen: which app and display still shows the dock? Needs a report; logs are in category `fullscreen`.
+- Full-screen: if a Mac still shows the dock over a full-screen app, ask for the menu bar icon's Full-Screen Diagnostics ▸ Copy Report (or `DockDock --fullscreen-report`); live log: `log stream --predicate 'subsystem == "app.dockdock.mac" AND category == "fullscreen"'`.
 - Free forever or paid tier; taskbar mode; scripted widgets from others. See VISION.md §7. Defaults until told otherwise: free, no taskbar mode, curated widgets.
 
 ## Done
