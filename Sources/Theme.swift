@@ -149,7 +149,7 @@ struct Theme: Codable, Equatable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? d }
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { c.lenient(k, d) }   // counts what it can't read, so the loader backs the file up
         let d = Theme()
         id = v(.id, d.id); name = v(.name, d.name); background = v(.background, d.background)
         color1 = v(.color1, d.color1); color2 = v(.color2, d.color2)
