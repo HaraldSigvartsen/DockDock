@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 fileprivate let ewCalendar: Calendar = {
     var c = Calendar(identifier: .gregorian)
     c.locale = appLocale
-    c.timeZone = .current
+    c.timeZone = .autoupdatingCurrent
     return c
 }()
 
@@ -157,8 +157,12 @@ enum EWCalc {
         }
     }
 
+    /// Longest expression we parse: the parser is recursive, so a pasted wall of "((((" or "----" must not run the
+    /// stack out (that would crash the whole dock).
+    static let maxLength = 400
+
     static func evaluate(_ input: String) -> Double? {
-        guard let toks = tokenize(input), !toks.isEmpty else { return nil }
+        guard input.count <= maxLength, let toks = tokenize(input), !toks.isEmpty, toks.count <= maxLength else { return nil }
         var p = Parser(t: toks)
         guard let v = p.expression(), p.i == toks.count, v.isFinite else { return nil }
         return v
@@ -737,8 +741,12 @@ final class EWSpeedModel: ObservableObject {
             var result: Result?
             do {
                 try p.run()
+                // networkQuality normally ends by itself after about 20 s; never let it run on for more than 90 s.
+                let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 90, execute: watchdog)
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
+                watchdog.cancel()
                 if p.terminationStatus == 0 { result = Self.parse(data) }
             } catch {}
             DispatchQueue.main.async {

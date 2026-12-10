@@ -36,7 +36,7 @@ struct FlipClockWidget: View {
 
     private func cards(_ date: Date) -> some View {
         // Monotonic counters (minutes/hours since epoch in local time) so 59 → 00 flips one step forward.
-        let local = date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))
+        let local = date.timeIntervalSince1970 + Double(TimeZone.autoupdatingCurrent.secondsFromGMT(for: date))
         let minutes = floor(local / 60), hours = floor(local / 3600)
         let h = ctx.size * 0.76, w = ctx.size * 0.7
         let flip = Animation.easeInOut(duration: 0.7)
@@ -163,7 +163,8 @@ final class TimerWidgetModel: ObservableObject {
     }
 
     @Published private(set) var entries: [UUID: Entry] = [:]
-    private var ticker: Timer?
+    /// 4 Hz while a dock shows; while every dock is hidden only one wake-up, at the earliest end.
+    private var ticker: DeadlineTicker?
 
     private init() {}
 
@@ -205,16 +206,19 @@ final class TimerWidgetModel: ObservableObject {
     }
 
     private func updateTicker() {
-        let anyRunning = entries.values.contains { $0.running }
-        if anyRunning, ticker == nil {
-            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
-            RunLoop.main.add(t, forMode: .common)
-            ticker = t
-        } else if !anyRunning {
-            ticker?.invalidate()
+        if entries.values.contains(where: { $0.running }) {
+            if ticker == nil {
+                ticker = DeadlineTicker(interval: 0.25, deadline: { [weak self] in self?.earliestEnd }, tick: { [weak self] in self?.tick() })
+            } else {
+                ticker?.reschedule()
+            }
+        } else {
+            ticker?.stop()
             ticker = nil
         }
     }
+
+    private var earliestEnd: Date? { entries.values.compactMap(\.endDate).min() }
 
     private func tick() {
         let now = Date()
@@ -243,7 +247,7 @@ final class TimerWidgetModel: ObservableObject {
 }
 
 /// Helpers shared by the timer widget and its menu.
-private enum TimerWidgetSupport {
+enum TimerWidgetSupport {
     static func minutes(_ ctx: WidgetContext) -> Double {
         let raw = (ctx.config["minutes"] ?? "").replacingOccurrences(of: ",", with: ".")
         guard let m = Double(raw), m > 0 else { return 5 }
@@ -417,7 +421,7 @@ struct TimerWidgetMenu: View {
 
 // MARK: - Progress of day/week/month/year ("Progress")
 
-private enum ProgressPeriod: String, CaseIterable {
+enum ProgressPeriod: String, CaseIterable {
     case day, week, month, year
 
     var menuTitle: String {
@@ -546,7 +550,7 @@ struct ProgressWidgetMenu: View {
 
 // MARK: - Days until a date ("Countdown")
 
-private enum CountdownSupport {
+enum CountdownSupport {
     static func make(_ y: Int, _ m: Int, _ d: Int) -> Date? {
         let cal = timeWidgetsCalendar()
         guard let date = cal.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
@@ -581,7 +585,9 @@ private enum CountdownSupport {
         let today = cal.startOfDay(for: Date())
         let y = cal.component(.year, from: today)
         if let date = make(y, m, d), date >= today { return date }
-        return make(y + 1, m, d) ?? make(y + 4, m, d) // 29/02 → next leap year-ish
+        // 29/02: the next leap year (never more than 8 years away: 2096 → 2104).
+        for ahead in 1...8 { if let date = make(y + ahead, m, d) { return date } }
+        return nil
     }
 
     /// Lenient user input: 24/12/2026, 24.12.2026, 24/12/26, 2026-12-24, 24/12, "24 Dec", "Dec 24", "24 December 2026".
@@ -601,13 +607,16 @@ private enum CountdownSupport {
         let f = DateFormatter()
         f.locale = timeWidgetsLocale
         f.isLenient = true
+        // Lenient parsing would turn "32 Dec" into some other day: the day the user typed must be the day we got.
+        let typed = Set(trimmed.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) })
+        func plausible(_ d: Date) -> Bool { typed.contains(Calendar(identifier: .gregorian).component(.day, from: d)) }
         for fmt in ["d MMMM yyyy", "d MMM yyyy", "MMMM d yyyy", "MMM d yyyy", "MMMM d, yyyy", "MMM d, yyyy", "d. MMMM yyyy", "d. MMM yyyy"] {
             f.dateFormat = fmt
-            if let d = f.date(from: trimmed) { return timeWidgetsCalendar().startOfDay(for: d) }
+            if let d = f.date(from: trimmed), plausible(d) { return timeWidgetsCalendar().startOfDay(for: d) }
         }
         for fmt in ["d MMMM", "d MMM", "MMMM d", "MMM d", "d. MMMM", "d. MMM"] {
             f.dateFormat = fmt
-            if let d = f.date(from: trimmed) {
+            if let d = f.date(from: trimmed), plausible(d) {
                 let c = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: d)
                 if let m = c.month, let day = c.day { return upcoming(m, day) }
             }

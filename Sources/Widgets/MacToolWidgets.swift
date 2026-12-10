@@ -32,22 +32,9 @@ fileprivate enum MacTools {
     /// on a background queue. The completion gets the exit status and trimmed stdout on the main queue.
     static func run(_ tool: String, _ args: [String], completion: ((Int32, String) -> Void)? = nil) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: tool)
-            p.arguments = args
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            var status: Int32 = -1
-            var text = ""
-            do {
-                try p.run()
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                status = p.terminationStatus
-                text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch {}
-            if let completion { DispatchQueue.main.async { completion(status, text) } }
+            let r = mwRunProcess(tool, args)   // bounded: a hung tool is stopped after 10 s
+            let text = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let completion { DispatchQueue.main.async { completion(r.status, text) } }
         }
     }
 

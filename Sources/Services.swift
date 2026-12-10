@@ -178,7 +178,8 @@ final class Pomodoro: ObservableObject {
     @Published var running = false
     @Published var finishedFlash = false
     private var endDate: Date?
-    private var timer: Timer?
+    /// Twice a second while a dock shows; while every dock is hidden it only wakes up once, when the session ends.
+    private var ticker: DeadlineTicker?
 
     var progress: Double { 1 - remaining / duration }
 
@@ -189,15 +190,14 @@ final class Pomodoro: ObservableObject {
         endDate = Date().addingTimeInterval(remaining)
         running = true
         finishedFlash = false
-        timer?.invalidate()
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        ticker?.stop()
+        ticker = DeadlineTicker(interval: 0.5, deadline: { [weak self] in self?.endDate }, tick: { [weak self] in self?.tick() })
     }
 
     func pause() {
         running = false
-        timer?.invalidate()
+        ticker?.stop()
+        ticker = nil
         if let e = endDate { remaining = max(0, e.timeIntervalSinceNow) }
     }
 
@@ -209,7 +209,7 @@ final class Pomodoro: ObservableObject {
     }
 
     private func tick() {
-        guard let e = endDate else { return }
+        guard running, let e = endDate else { return }
         remaining = max(0, e.timeIntervalSinceNow)
         if remaining <= 0 {
             pause()

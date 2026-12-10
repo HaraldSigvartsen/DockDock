@@ -1163,11 +1163,18 @@ enum AskAIService: String, CaseIterable, Identifiable {
 
     /// The service URL with the prompt pre-filled (or the service's start page for an empty prompt).
     func url(for prompt: String) -> URL? {
-        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return URL(string: home) }
-        guard let q = text.addingPercentEncoding(withAllowedCharacters: AskAIService.allowed) else { return nil }
-        return URL(string: queryBase + q)
+        // Browsers and servers refuse very long addresses (a pasted document would just open an error page):
+        // the prompt is cut to what fits in about 8,000 characters of URL.
+        while true {
+            guard let q = text.addingPercentEncoding(withAllowedCharacters: AskAIService.allowed) else { return nil }
+            if queryBase.count + q.count <= AskAIService.maxURLLength || text.count <= 1 { return URL(string: queryBase + q) }
+            text = String(text.prefix(max(1, text.count * 3 / 4)))
+        }
     }
+
+    static let maxURLLength = 8000
 }
 
 final class AskAIWidgetModel: ObservableObject {

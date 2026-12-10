@@ -92,7 +92,7 @@ enum MWBluetooth {
     }
 
     static func fetch() -> [MWBTDevice] {
-        let sp = mwRunProcess("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
+        let sp = mwRunProcess("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"], timeout: 25)
         let io = mwRunProcess("/usr/sbin/ioreg", ["-r", "-k", "BatteryPercent", "-l", "-w0"])
         return merge(sp.status == 0 ? parseProfiler(Data(sp.out.utf8)) : [], io.status == 0 ? parseIOReg(io.out) : [])
     }
@@ -108,7 +108,7 @@ final class MWBluetoothModel: ObservableObject {
     @Published private(set) var loaded = false
     @Published private(set) var refreshing = false
     private var watchers: Set<UUID> = []
-    private var timer: Timer?
+    private var timer: PresenceTimer?
 
     static let sample: [MWBTDevice] = [
         MWBTDevice(name: "Magic Mouse", symbol: "computermouse", levels: [MWBTLevel(label: "", percent: 18)]),
@@ -119,16 +119,14 @@ final class MWBluetoothModel: ObservableObject {
     func watch(_ id: UUID) {
         watchers.insert(id)
         if timer == nil {
-            let t = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
+            timer = PresenceTimer(interval: 300, tolerance: 30) { [weak self] in self?.refresh() }   // system_profiler is heavy: only while a dock shows
         }
         if !loaded { refresh() }
     }
 
     func unwatch(_ id: UUID) {
         watchers.remove(id)
-        if watchers.isEmpty { timer?.invalidate(); timer = nil }
+        if watchers.isEmpty { timer?.stop(); timer = nil }
     }
 
     func refresh() {
@@ -345,7 +343,7 @@ final class MWCryptoModel: ObservableObject {
     @Published private(set) var quotes: [String: Quote] = [:]
     @Published private(set) var offline: Set<String> = []
     private var watchers: [UUID: String] = [:]
-    private var timer: Timer?
+    private var timer: PresenceTimer?
     private var inFlight = false
 
     static let sample = Quote(price: 97_412, change24h: 1.2, previous: 97_050, fetched: Date())
@@ -355,9 +353,7 @@ final class MWCryptoModel: ObservableObject {
     func watch(_ id: UUID, coin: String, cur: String) {
         watchers[id] = Self.key(coin, cur)
         if timer == nil {
-            let t = Timer(timeInterval: 120, repeats: true) { [weak self] _ in self?.refresh() }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
+            timer = PresenceTimer(interval: 120, tolerance: 10) { [weak self] in self?.refresh() }   // not while the dock is hidden
         }
         let k = Self.key(coin, cur)
         if quotes[k].map({ Date().timeIntervalSince($0.fetched) > 60 }) ?? true { refresh() }
@@ -365,12 +361,12 @@ final class MWCryptoModel: ObservableObject {
 
     func unwatch(_ id: UUID) {
         watchers[id] = nil
-        if watchers.isEmpty { timer?.invalidate(); timer = nil }
+        if watchers.isEmpty { timer?.stop(); timer = nil }
     }
 
     private static func download(_ req: URLRequest, pairs: [(coin: String, cur: String)]) async -> [String: (price: Double, change: Double?)] {
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await WidgetNet.session.data(for: req)
             if (resp as? HTTPURLResponse)?.statusCode == 200 { return MWCrypto.parse(data, pairs: pairs) }
         } catch {}
         return [:]
@@ -391,7 +387,7 @@ final class MWCryptoModel: ObservableObject {
             .init(name: "vs_currencies", value: Set(pairs.map(\.cur)).sorted().joined(separator: ",")),
             .init(name: "include_24hr_change", value: "true"),
         ]
-        var req = URLRequest(url: c.url!, timeoutInterval: 15)
+        var req = URLRequest(url: c.url!, timeoutInterval: 8)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         Task {
             let parsed = await Self.download(req, pairs: pairs)
@@ -562,7 +558,7 @@ final class MWShortcutsModel: ObservableObject {
         running.insert(name)
         outcome[name] = nil
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = mwRunProcess("/usr/bin/shortcuts", ["run", name])
+            let r = mwRunProcess("/usr/bin/shortcuts", ["run", name], timeout: 600)
             DispatchQueue.main.async {
                 self.running.remove(name)
                 self.outcome[name] = r.status == 0 ? .ok : .failed

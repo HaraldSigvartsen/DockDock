@@ -11,6 +11,7 @@ enum SelfTestWidgets {
         slice2(check)
         slice3(check)
         slice4(check)
+        SelfTestWidgetAudit.run(check)
     }
 
     /// Every new widget has a unique id, a name, a known category, a WidgetKind case and a view for each part it declares.

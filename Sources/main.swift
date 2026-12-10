@@ -175,15 +175,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? png.write(to: URL(fileURLWithPath: file))
             }
         }
-        func row(_ live: Bool) -> some View {
+        // `--sizes 24,50,128` draws one dark and one light row per icon size (default 56).
+        let args = CommandLine.arguments
+        let sizes = args.firstIndex(of: "--sizes").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+            .map { $0.split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) } }.flatMap { $0.isEmpty ? nil : $0 } ?? [56]
+        func row(_ live: Bool, _ size: CGFloat) -> some View {
             HStack(spacing: 8) {
-                ForEach(list) { k in WidgetContent(item: .widget(k), size: 56, theme: theme, interactive: live) }
+                ForEach(list) { k in WidgetContent(item: .widget(k), size: size, theme: theme, interactive: live) }
             }
             .padding(10)
         }
         write(VStack(alignment: .leading, spacing: 12) {
-            row(true).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.13))).environment(\.colorScheme, .dark)
-            row(false).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.93))).environment(\.colorScheme, .light)
+            ForEach(sizes, id: \.self) { size in
+                row(true, size).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.13))).environment(\.colorScheme, .dark)
+                row(false, size).background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.93))).environment(\.colorScheme, .light)
+            }
         }.padding(16).background(Color(white: 0.5)), path)
         for k in list where k.spec?.hasPopover == true {
             var item = DockItem.widget(k)

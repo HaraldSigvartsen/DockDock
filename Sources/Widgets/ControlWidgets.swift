@@ -526,9 +526,15 @@ final class CWEjectModel: ObservableObject {
         }
     }
 
+    private let queue = DispatchQueue(label: "dockdock.widget.eject", qos: .utility)
+
+    /// Off the main thread: asking an unreachable network share about itself can take many seconds, and the dock must
+    /// never wait for that.
     func refresh() {
-        let list = Self.ejectable()
-        if list != volumes { volumes = list }
+        queue.async {
+            let list = Self.ejectable()
+            DispatchQueue.main.async { if list != self.volumes { self.volumes = list } }
+        }
     }
 
     func eject(_ v: CWVolume) {

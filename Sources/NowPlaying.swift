@@ -27,6 +27,10 @@ final class NowPlayingModel: ObservableObject {
 
     @Published private(set) var track: Track?
     @Published private(set) var artwork: NSImage?
+    /// A running player DockDock isn't allowed to ask yet (or was refused by the user): the tile says "Allow…"
+    /// instead of "Nothing playing", and the system prompt only ever appears from a click on it.
+    struct Blocked: Equatable { var player: Player; var denied: Bool }
+    @Published private(set) var blocked: Blocked?
     private var timer: PresenceTimer?   // only while a dock is showing; hidden docks have nobody to tell
     private var inFlight = false
     private var artworkKey: String?
@@ -52,15 +56,42 @@ final class NowPlayingModel: ObservableObject {
         // Snapshot and self-test runs never script other apps (no Automation prompts from tests).
         guard !AppDelegate.isToolRun, widgetPresent, !inFlight else { return }
         let running = [Player.spotify, .music].filter(\.isRunning)
-        guard !running.isEmpty else { apply(nil); return }
+        guard !running.isEmpty else { if blocked != nil { blocked = nil }; apply(nil); return }
         inFlight = true
         queue.async {
-            let found = running.compactMap { Self.read($0) }
+            // Asking macOS first (without the prompt) keeps the first AppleEvent from popping up a permission dialog
+            // nobody asked for: only a click on the tile does that.
+            var found: [Track] = []
+            var block: Blocked?
+            for p in running {
+                switch AutomationAccess.state(bundleID: p.bundleID) {
+                case .granted: if let t = Self.read(p) { found.append(t) }
+                case .undetermined: if block == nil { block = Blocked(player: p, denied: false) }
+                case .denied: if block == nil { block = Blocked(player: p, denied: true) }
+                case .notRunning: break
+                }
+            }
             let best = found.first(where: \.playing) ?? found.first
             DispatchQueue.main.async {
                 self.inFlight = false
+                let b = best == nil ? block : nil
+                if self.blocked != b { self.blocked = b }
                 self.apply(best)
             }
+        }
+    }
+
+    /// The click on an "Allow…" tile: shows the system prompt (first time) or opens Automation settings (after a no).
+    func allow() {
+        guard let b = blocked else { return }
+        if b.denied {
+            if let u = URL(string: AutomationAccess.privacyURL) { NSWorkspace.shared.open(u) }
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        queue.async {
+            _ = AutomationAccess.state(bundleID: b.player.bundleID, askIfNeeded: true)   // blocks until answered
+            DispatchQueue.main.async { self.poll() }
         }
     }
 
@@ -72,7 +103,7 @@ final class NowPlayingModel: ObservableObject {
         artwork = nil
         guard let t else { return }
         if let s = t.artworkURL, let url = URL(string: s), url.scheme == "https" {
-            URLSession.shared.dataTask(with: url) { data, _, _ in
+            WidgetNet.session.dataTask(with: url) { data, _, _ in
                 guard let data, let img = NSImage(data: data) else { return }
                 DispatchQueue.main.async { if self.artworkKey == key { self.artwork = img } }
             }.resume()
@@ -165,16 +196,18 @@ struct NowPlayingWidget: View {
         // Gallery previews show a sample instead of live data.
         let t = interactive ? model.track
             : NowPlayingModel.Track(title: "Now Playing", artist: "Music and Spotify", playing: true, player: .music)
+        let blocked = interactive && t == nil ? model.blocked : nil
         HStack(spacing: size * 0.14) {
             artwork(t)
                 .frame(width: size * 0.74, height: size * 0.74)
                 .contentShape(Rectangle())
-                .onTapGesture { model.openPlayer() }
+                .onTapGesture { if blocked != nil { model.allow() } else { model.openPlayer() } }
             VStack(alignment: .leading, spacing: size * 0.02) {
-                Text(t?.title ?? "Nothing playing")
+                Text(t?.title ?? (blocked.map { "Allow \($0.player.title)…" } ?? "Nothing playing"))
                     .font(.system(size: size * 0.2, weight: .semibold))
                     .minimumScaleFactor(0.8)
-                Text(t.map { $0.artist.isEmpty ? $0.player.title : $0.artist } ?? "Music or Spotify")
+                Text(t.map { $0.artist.isEmpty ? $0.player.title : $0.artist }
+                     ?? (blocked.map { $0.denied ? "Turn on in Settings" : "Click to show what's playing" } ?? "Music or Spotify"))
                     .font(.system(size: size * 0.16))
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(.secondary)
@@ -192,7 +225,13 @@ struct NowPlayingWidget: View {
         }
         .padding(.horizontal, size * 0.13)
         .tile(width: size * WidgetKind.nowPlaying.widthFactor, height: size, enabled: tiles)
-        .help(t.map { "\($0.title) – \($0.artist) (\($0.player.title))" } ?? "Nothing playing")
+        .onTapGesture { if blocked != nil { model.allow() } }
+        .help(t.map { "\($0.title) – \($0.artist) (\($0.player.title))" }
+              ?? (blocked.map { $0.denied ? "DockDock isn't allowed to control \($0.player.title). Click to open System Settings." : "Click to allow DockDock to read what \($0.player.title) is playing." } ?? "Nothing playing"))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Now Playing")
+        .accessibilityValue(t.map { "\($0.title), \($0.artist), \($0.playing ? "playing" : "paused")" }
+                            ?? (blocked.map { $0.denied ? "\($0.player.title) access is off" : "Allow access to \($0.player.title)" } ?? "Nothing playing"))
     }
 
     @ViewBuilder private func artwork(_ t: NowPlayingModel.Track?) -> some View {

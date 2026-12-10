@@ -79,6 +79,8 @@ struct TimelineTick { let date: Date }
 /// ticks again from the moment it shows, so clocks and countdowns cost nothing while auto-hidden.
 struct VisibleTimeline<Schedule: TimelineSchedule, Content: View>: View {
     @Environment(\.dockVisible) private var visible
+    /// Restarts the schedule after sleep, a clock or time-zone change and midnight (see `ClockEvents`).
+    @ObservedObject private var clock = ClockEvents.shared
     let schedule: Schedule
     let content: (TimelineTick) -> Content
 
@@ -89,7 +91,7 @@ struct VisibleTimeline<Schedule: TimelineSchedule, Content: View>: View {
 
     var body: some View {
         if visible {
-            TimelineView(schedule) { ctx in content(TimelineTick(date: ctx.date)) }
+            TimelineView(schedule) { ctx in content(TimelineTick(date: ctx.date)) }.id(clock.epoch)
         } else {
             content(TimelineTick(date: Date()))
         }

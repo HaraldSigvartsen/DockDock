@@ -25,8 +25,26 @@ func openApp(_ path: String) {
 
 @discardableResult
 func runAppleScript(_ source: String) -> NSAppleEventDescriptor? {
+    runAppleScriptChecked(source).result
+}
+
+/// Like `runAppleScript`, plus the AppleScript error number (-1743: the user hasn't allowed DockDock to control that app).
+func runAppleScriptChecked(_ source: String) -> (result: NSAppleEventDescriptor?, error: Int?) {
     var err: NSDictionary?
-    return NSAppleScript(source: source)?.executeAndReturnError(&err)
+    let r = NSAppleScript(source: source)?.executeAndReturnError(&err)
+    if let err { return (nil, (err[NSAppleScript.errorNumber] as? NSNumber)?.intValue ?? -1) }
+    return (r, nil)
+}
+
+/// Tells the user why a click did nothing, with a way to fix it, instead of failing silently.
+func offerAutomationSettings(app: String, for what: String) {
+    NSApp.activate(ignoringOtherApps: true)
+    let a = NSAlert()
+    a.messageText = "Allow DockDock to control \(app)"
+    a.informativeText = "\(what) needs permission in System Settings › Privacy & Security › Automation."
+    a.addButton(withTitle: "Open Settings…")
+    a.addButton(withTitle: "Not Now")
+    if a.runModal() == .alertFirstButtonReturn, let u = URL(string: AutomationAccess.privacyURL) { NSWorkspace.shared.open(u) }
 }
 
 func promptText(_ title: String, message: String, value: String) -> String? {
@@ -121,6 +139,13 @@ struct WidgetTile: View {
                 }
             }
             Divider()
+        case .analogClock:
+            // Without the second hand the clock redraws once a minute instead of once a second.
+            let on = item.config?["seconds"] != "0"
+            Button { Store.shared.updateItem(item.id) { var c = $0.config ?? [:]; c["seconds"] = on ? "0" : nil; $0.config = c.isEmpty ? nil : c } } label: {
+                if on { Label("Show Second Hand", systemImage: "checkmark") } else { Text("Show Second Hand") }
+            }
+            Divider()
         case .stopwatch:
             Button("Reset") { StopwatchModel.shared.reset() }
             Divider()
@@ -204,7 +229,7 @@ struct WidgetContent: View {
         Group {
             switch item.widget ?? .clock {
             case .clock: ClockWidget(size: size, tiles: tiles)
-            case .analogClock: AnalogClockWidget(size: size, accent: accent)
+            case .analogClock: AnalogClockWidget(size: size, accent: accent, seconds: item.config?["seconds"] != "0")
             case .worldClock: WorldClockWidget(size: size, tiles: tiles, tz: item.config?["tz"] ?? "America/New_York",
                                                city: item.config?["city"] ?? "New York")
             case .date: DateWidget(size: size)
@@ -220,7 +245,7 @@ struct WidgetContent: View {
             case .screenshot: SymbolWidget(size: size, tiles: tiles, symbol: "camera.viewfinder") {
                 openApp("/System/Applications/Utilities/Screenshot.app")
             }
-            case .clipboard: SymbolWidget(size: size, tiles: tiles, symbol: "doc.on.clipboard", action: openPopover)
+            case .clipboard: ClipboardTile(size: size, tiles: tiles, interactive: interactive, action: openPopover)
             case .nowPlaying: NowPlayingWidget(size: size, tiles: tiles, accent: accent, interactive: interactive)
             case .trash:
                 TrashWidget(size: size * scale, theme: theme, style: item.iconStyle)
@@ -233,6 +258,23 @@ struct WidgetContent: View {
             }
         }
         .allowsHitTesting(interactive)
+        .modifier(WidgetAccessibilityFallback(kind: item.widget ?? .clock, label: item.customLabel))
+    }
+}
+
+/// Widgets that describe themselves (label and value) say so here; every other widget becomes a group named after
+/// its title, whose texts VoiceOver can step into ("To-Do List" › "3 open").
+private struct WidgetAccessibilityFallback: ViewModifier {
+    let kind: WidgetKind
+    let label: String?
+    static let selfDescribing: Set<WidgetKind> = [.clock, .analogClock, .worldClock, .date, .nextEvent, .weather, .battery, .stats,
+                                                  .pomodoro, .stopwatch, .water, .volume, .darkMode, .trash, .nowPlaying]
+    func body(content: Content) -> some View {
+        if Self.selfDescribing.contains(kind) {
+            content
+        } else {
+            content.accessibilityElement(children: .contain).accessibilityLabel(label ?? kind.title)
+        }
     }
 }
 
@@ -257,7 +299,8 @@ struct ClockWidget: View {
     let size: CGFloat
     let tiles: Bool
     var body: some View {
-        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
+        // Shows hours and minutes only, so it redraws once a minute, not once a second.
+        VisibleTimeline(.everyMinute) { ctx in
             VStack(spacing: 0) {
                 Text(ctx.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
                     .font(.system(size: size * 0.36, weight: .semibold, design: .rounded))
@@ -268,6 +311,9 @@ struct ClockWidget: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Clock")
+            .accessibilityValue(WidgetSpeech.time(ctx.date) + ", " + WidgetSpeech.date(ctx.date))
         }
         .tile(width: size * 1.6, height: size, enabled: tiles)
         .onTapGesture { openApp("/System/Applications/Clock.app") }
@@ -277,9 +323,24 @@ struct ClockWidget: View {
 struct AnalogClockWidget: View {
     let size: CGFloat
     let accent: Color
+    /// The second hand needs a redraw every second; without it the clock redraws once a minute.
+    var seconds = true
     var body: some View {
-        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
-            Canvas { c, sz in
+        Group {
+            if seconds {
+                VisibleTimeline(.periodic(from: Date(timeIntervalSinceReferenceDate: floor(Date.timeIntervalSinceReferenceDate)), by: 1)) { dial($0.date) }
+            } else {
+                VisibleTimeline(.everyMinute) { dial($0.date) }
+            }
+        }
+        .padding(size * 0.05)
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+        .onTapGesture { openApp("/System/Applications/Clock.app") }
+    }
+
+    private func dial(_ date: Date) -> some View {
+        Canvas { c, sz in
                 let r = min(sz.width, sz.height) / 2
                 let ctr = CGPoint(x: sz.width / 2, y: sz.height / 2)
                 c.fill(Path(ellipseIn: CGRect(x: ctr.x - r, y: ctr.y - r, width: r * 2, height: r * 2)), with: .color(.white))
@@ -291,7 +352,7 @@ struct AnalogClockWidget: View {
                     var p = Path(); p.move(to: pt(a, r * 0.78)); p.addLine(to: pt(a, r * 0.9))
                     c.stroke(p, with: .color(.black.opacity(0.55)), lineWidth: i % 3 == 0 ? 1.6 : 0.8)
                 }
-                let comps = appCalendar.dateComponents([.hour, .minute, .second], from: ctx.date)
+                let comps = appCalendar.dateComponents([.hour, .minute, .second], from: date)
                 let h = Double((comps.hour ?? 0) % 12), m = Double(comps.minute ?? 0), s = Double(comps.second ?? 0)
                 func hand(_ a: Double, _ len: CGFloat, _ w: CGFloat, _ col: Color) {
                     var p = Path(); p.move(to: pt(a + .pi, r * 0.12)); p.addLine(to: pt(a, len))
@@ -299,15 +360,13 @@ struct AnalogClockWidget: View {
                 }
                 hand((h + m / 60) / 12 * 2 * .pi, r * 0.5, 2.4, .black)
                 hand((m + s / 60) / 60 * 2 * .pi, r * 0.74, 1.8, .black)
-                hand(s / 60 * 2 * .pi, r * 0.8, 0.9, accent)
+                if seconds { hand(s / 60 * 2 * .pi, r * 0.8, 0.9, accent) }
                 c.fill(Path(ellipseIn: CGRect(x: ctr.x - 2, y: ctr.y - 2, width: 4, height: 4)), with: .color(accent))
             }
             .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
-        }
-        .padding(size * 0.05)
-        .frame(width: size, height: size)
-        .contentShape(Rectangle())
-        .onTapGesture { openApp("/System/Applications/Clock.app") }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Analog clock")
+            .accessibilityValue(WidgetSpeech.time(date))
     }
 }
 
@@ -324,7 +383,7 @@ struct WorldClockWidget: View {
     ]
 
     var body: some View {
-        VisibleTimeline(.periodic(from: .now, by: 1)) { ctx in
+        VisibleTimeline(.everyMinute) { ctx in
             VStack(spacing: 0) {
                 Text(time(ctx.date))
                     .font(.system(size: size * 0.34, weight: .semibold, design: .rounded))
@@ -335,15 +394,15 @@ struct WorldClockWidget: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Clock, \(city)")
+            .accessibilityValue(time(ctx.date))
         }
         .tile(width: size * 1.6, height: size, enabled: tiles)
     }
 
     private func time(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        f.timeZone = TimeZone(identifier: tz)
-        return f.string(from: d)
+        mwFormatter("HH:mm", tz: TimeZone(identifier: tz) ?? .autoupdatingCurrent).string(from: d)
     }
 }
 
@@ -368,6 +427,9 @@ struct DateWidget: View {
             .frame(width: size * 0.9, height: size * 0.9)
             .background(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous).fill(Color.white))
             .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Date")
+            .accessibilityValue(WidgetSpeech.longDate(ctx.date))
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
@@ -398,22 +460,32 @@ final class CalendarModel: ObservableObject {
     static let shared = CalendarModel()
     private let store = EKEventStore()
     @Published var authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    /// The user said no (or a profile forbids it): clicking can't show the prompt again, only System Settings can help.
+    @Published var denied: Bool = {
+        let s = EKEventStore.authorizationStatus(for: .event)
+        return s == .denied || s == .restricted || s == .writeOnly
+    }()
     @Published var next: EKEvent?
     /// The Teams / Zoom / Meet link in the next meeting, if it has one.
     @Published var nextLink: URL?
-    private var timer: Timer?
+    private var timer: PresenceTimer?
 
     private init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             self?.reload()
         }
-        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.reload() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        // The "next" meeting moves on with the clock: re-read once a minute, but only while a dock is showing
+        // (it also reads once the moment a hidden dock appears).
+        timer = PresenceTimer(interval: 60, tolerance: 5) { [weak self] in self?.reload() }
         reload()
     }
 
     func requestAccess() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if status == .denied || status == .restricted || status == .writeOnly {
+            openPrivacySettings()
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         store.requestFullAccessToEvents { granted, _ in
             DispatchQueue.main.async {
@@ -423,16 +495,30 @@ final class CalendarModel: ObservableObject {
         }
     }
 
+    func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func reload() {
-        authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
-        guard authorized else { next = nil; nextLink = nil; return }
+        let status = EKEventStore.authorizationStatus(for: .event)
+        let ok = status == .fullAccess
+        if ok != authorized { authorized = ok }
+        let no = status == .denied || status == .restricted || status == .writeOnly
+        if no != denied { denied = no }
+        guard authorized else { if next != nil { next = nil }; if nextLink != nil { nextLink = nil }; return }
         let now = Date()
         let pred = store.predicateForEvents(withStart: now.addingTimeInterval(-30 * 60), end: now.addingTimeInterval(36 * 3600), calendars: nil)
-        next = store.events(matching: pred)
+        let found = store.events(matching: pred)
             .filter { !$0.isAllDay && $0.endDate > now && !CanceledMeeting.check($0) }
-            .sorted { $0.startDate < $1.startDate }
-            .first
-        nextLink = next.flatMap(MeetingLink.url(for:))
+            .min { $0.startDate < $1.startDate }
+        // Publish only a real change: this runs every minute, and an unchanged meeting needs no redraw.
+        let same = found?.eventIdentifier == next?.eventIdentifier && found?.startDate == next?.startDate
+            && found?.endDate == next?.endDate && found?.title == next?.title && found?.location == next?.location
+        guard !same || (found == nil) != (next == nil) else { return }
+        next = found
+        nextLink = found.flatMap(MeetingLink.url(for:))
     }
 }
 
@@ -444,6 +530,25 @@ struct NextEventWidget: View {
     @ObservedObject var cal = CalendarModel.shared
 
     var body: some View {
+        if interactive {
+            live
+        } else {
+            // Gallery previews never touch Calendar: a made-up meeting.
+            HStack(spacing: size * 0.12) {
+                RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3, height: size * 0.6)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Design review").font(.system(size: size * 0.2, weight: .semibold))
+                    Text("In 25 min").font(.system(size: size * 0.16, weight: .medium)).foregroundStyle(accent)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, size * 0.16)
+            .tile(width: size * 2.6, height: size, enabled: tiles)
+        }
+    }
+
+    @ViewBuilder private var live: some View {
         VisibleTimeline(.everyMinute) { ctx in
             HStack(spacing: size * 0.12) {
                 RoundedRectangle(cornerRadius: 2)
@@ -452,7 +557,8 @@ struct NextEventWidget: View {
                 VStack(alignment: .leading, spacing: 1) {
                     if !cal.authorized {
                         Text("Next Meeting").font(.system(size: size * 0.2, weight: .semibold))
-                        Text("Click to grant access").font(.system(size: size * 0.16)).foregroundStyle(.secondary)
+                        Text(cal.denied ? "Allow in Settings…" : "Allow access…")
+                            .font(.system(size: size * 0.16)).foregroundStyle(.secondary)
                     } else if let e = cal.next {
                         Text(e.title ?? "Untitled").font(.system(size: size * 0.2, weight: .semibold))
                         Text(when(e, now: ctx.date)).font(.system(size: size * 0.16, weight: .medium))
@@ -469,6 +575,9 @@ struct NextEventWidget: View {
                 }
             }
             .padding(.horizontal, size * 0.16)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Next meeting")
+            .accessibilityValue(spoken(ctx.date))
         }
         .tile(width: size * 2.6, height: size, enabled: tiles)
         .onTapGesture {
@@ -477,6 +586,12 @@ struct NextEventWidget: View {
     }
 
     private static let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened, locale: appLocale, calendar: appCalendar)
+
+    private func spoken(_ now: Date) -> String {
+        if !cal.authorized { return cal.denied ? "Calendar access is off. Open System Settings to allow it." : "Calendar access needed. Activate to allow." }
+        guard let e = cal.next else { return "No meetings in the next day" }
+        return "\(e.title ?? "Untitled"), \(when(e, now: now))"
+    }
 
     /// Shown from 10 minutes before a meeting with a video link until it ends.
     private func joinButton(_ url: URL) -> some View {
@@ -497,7 +612,9 @@ struct NextEventWidget: View {
         let mins = Int(e.startDate.timeIntervalSince(now) / 60)
         if e.startDate <= now { return "In progress – ends \(e.endDate.formatted(Self.timeStyle))" }
         if mins < 60 { return "In \(max(1, mins)) min" }
-        let day = appCalendar.isDateInToday(e.startDate) ? "" : "Tomorrow "
+        // The look-ahead is 36 h, so a meeting can also fall on the day after tomorrow.
+        let day = appCalendar.isDateInToday(e.startDate) ? ""
+            : (appCalendar.isDateInTomorrow(e.startDate) ? "Tomorrow " : mwFormatter("EEE ").string(from: e.startDate))
         return day + e.startDate.formatted(Self.timeStyle)
     }
 }
@@ -506,46 +623,77 @@ struct NextEventWidget: View {
 
 final class WeatherModel: ObservableObject {
     static let shared = WeatherModel()
-    struct Reading { var temp: Double; var code: Int; var fetched: Date }
+    struct Reading: Codable, Equatable { var temp: Double; var code: Int; var fetched: Date }
+    enum Problem { case offline, notFound }
+
     @Published var readings: [String: Reading] = [:]
-    private var coords: [String: (Double, Double)] = [:]
+    /// Why a city has no fresh reading (shown instead of an endless "–").
+    @Published private(set) var problems: [String: Problem] = [:]
+    private var retryAfter: [String: Date] = [:]
     private var inFlight: Set<String> = []
+    private static let defaultsKey = "weather.readings.v1"
+    /// Readings are good for 15 minutes; after a failed request nothing is asked again for 5 (offline) or 30 (unknown
+    /// city) minutes, so a missing network doesn't turn every redraw into a request.
+    static let freshFor: TimeInterval = 15 * 60
+    static let retryOffline: TimeInterval = 5 * 60
+    static let retryNotFound: TimeInterval = 30 * 60
+
+    private init() {
+        // The last readings survive a relaunch, so the tile has something to show before (or without) the network.
+        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+           let saved = try? JSONDecoder().decode([String: Reading].self, from: data) { readings = saved }
+    }
 
     func reading(for city: String) -> Reading? {
         refresh(city: city)
         return readings[city]
     }
 
+    /// Whether a request for this city is due (pure: the rule behind the cache and the back-off).
+    static func isDue(reading: Reading?, retryAfter: Date?, now: Date, force: Bool) -> Bool {
+        if force { return true }
+        if let r = reading, now.timeIntervalSince(r.fetched) < freshFor { return false }
+        if let t = retryAfter, t > now { return false }
+        return true
+    }
+
     func refresh(city: String, force: Bool = false) {
-        if !force, let r = readings[city], Date().timeIntervalSince(r.fetched) < 15 * 60 { return }
-        guard !inFlight.contains(city) else { return }
+        guard Self.isDue(reading: readings[city], retryAfter: retryAfter[city], now: Date(), force: force),
+              !inFlight.contains(city) else { return }
         inFlight.insert(city)
-        Task {
-            defer { DispatchQueue.main.async { self.inFlight.remove(city) } }
+        Task { @MainActor in
+            defer { self.inFlight.remove(city) }
             do {
-                let (lat, lon) = try await self.locate(city)
+                let place = try await GeoCache.locate(city)
                 var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
-                c.queryItems = [.init(name: "latitude", value: String(lat)), .init(name: "longitude", value: String(lon)),
+                c.queryItems = [.init(name: "latitude", value: String(place.lat)), .init(name: "longitude", value: String(place.lon)),
                                 .init(name: "current", value: "temperature_2m,weather_code")]
-                let (data, _) = try await URLSession.shared.data(from: c.url!)
-                struct R: Decodable { struct C: Decodable { let temperature_2m: Double; let weather_code: Int }; let current: C }
-                let r = try JSONDecoder().decode(R.self, from: data)
-                await MainActor.run {
-                    self.readings[city] = Reading(temp: r.current.temperature_2m, code: r.current.weather_code, fetched: Date())
-                }
-            } catch {}
+                let (data, resp) = try await WidgetNet.session.data(from: c.url!)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200, let r = Self.parse(data) else { throw WidgetNet.Failure.offline }
+                self.readings[city] = Reading(temp: r.temp, code: r.code, fetched: Date())
+                self.problems[city] = nil
+                self.retryAfter[city] = nil
+                self.persist()
+            } catch let f as WidgetNet.Failure {
+                self.problems[city] = f == .notFound ? .notFound : .offline
+                self.retryAfter[city] = Date().addingTimeInterval(f == .notFound ? Self.retryNotFound : Self.retryOffline)
+            } catch {
+                self.problems[city] = .offline
+                self.retryAfter[city] = Date().addingTimeInterval(Self.retryOffline)
+            }
         }
     }
 
-    private func locate(_ city: String) async throws -> (Double, Double) {
-        if let c = coords[city] { return c }
-        var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
-        c.queryItems = [.init(name: "name", value: city), .init(name: "count", value: "1"), .init(name: "language", value: "en")]
-        let (data, _) = try await URLSession.shared.data(from: c.url!)
-        struct G: Decodable { struct P: Decodable { let latitude: Double; let longitude: Double }; let results: [P]? }
-        guard let p = try JSONDecoder().decode(G.self, from: data).results?.first else { throw URLError(.badServerResponse) }
-        await MainActor.run { self.coords[city] = (p.latitude, p.longitude) }
-        return (p.latitude, p.longitude)
+    private func persist() {
+        if readings.count > 8 { readings = Dictionary(uniqueKeysWithValues: readings.sorted { $0.value.fetched > $1.value.fetched }.prefix(8).map { ($0.key, $0.value) }) }
+        if let data = try? JSONEncoder().encode(readings) { UserDefaults.standard.set(data, forKey: Self.defaultsKey) }
+    }
+
+    /// Reads Open-Meteo's `current` block (°C, WMO code).
+    static func parse(_ data: Data) -> (temp: Double, code: Int)? {
+        struct R: Decodable { struct C: Decodable { let temperature_2m: Double; let weather_code: Int }; let current: C }
+        guard let r = try? JSONDecoder().decode(R.self, from: data) else { return nil }
+        return (r.current.temperature_2m, r.current.weather_code)
     }
 
     static func symbol(_ code: Int) -> String {
@@ -562,6 +710,24 @@ final class WeatherModel: ObservableObject {
         default: return "cloud.fill"
         }
     }
+
+    static func summary(_ code: Int) -> String {
+        switch code {
+        case 0: return "clear"
+        case 1, 2: return "partly cloudy"
+        case 3: return "overcast"
+        case 45, 48: return "fog"
+        case 51...57: return "drizzle"
+        case 61...67: return "rain"
+        case 71...77, 85, 86: return "snow"
+        case 80...82: return "showers"
+        case 95...99: return "thunderstorm"
+        default: return "cloudy"
+        }
+    }
+
+    /// "11°", "-3°", "0°" (never "-0°").
+    static func degrees(_ t: Double) -> String { "\(Int(t.rounded()))°" }
 }
 
 struct WeatherWidget: View {
@@ -573,19 +739,50 @@ struct WeatherWidget: View {
     @ObservedObject var weather = WeatherModel.shared
 
     var body: some View {
-        let r = interactive ? weather.reading(for: city) : WeatherModel.Reading(temp: 11, code: 2, fetched: Date())
-        VStack(spacing: size * 0.02) {
+        if interactive {
+            // Re-checked every 5 minutes while a dock shows, so a reading never goes hours stale on an idle dock.
+            VisibleTimeline(.periodic(from: Date(timeIntervalSinceReferenceDate: floor(Date.timeIntervalSinceReferenceDate)), by: 300)) { _ in
+                face(weather.reading(for: city), problem: weather.problems[city])
+            }
+        } else {
+            face(WeatherModel.Reading(temp: 11, code: 2, fetched: Date()), problem: nil)
+        }
+    }
+
+    private func face(_ r: WeatherModel.Reading?, problem: WeatherModel.Problem?) -> some View {
+        let icon = r.map { WeatherModel.symbol($0.code) } ?? (problem == .notFound ? "questionmark.circle" : (problem == .offline ? "icloud.slash" : "cloud"))
+        return VStack(spacing: size * 0.02) {
             HStack(spacing: size * 0.06) {
-                Image(systemName: r.map { WeatherModel.symbol($0.code) } ?? "cloud")
+                Image(systemName: icon)
                     .symbolRenderingMode(.multicolor)
                     .font(.system(size: size * 0.3))
-                Text(r.map { "\(Int($0.temp.rounded()))°" } ?? "–")
+                Text(r.map { WeatherModel.degrees($0.temp) } ?? "–")
                     .font(.system(size: size * 0.3, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
-            Text(city).font(.system(size: size * 0.16, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+            Text(problem == .notFound ? "City not found" : city)
+                .font(.system(size: size * 0.16, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
+        .padding(.horizontal, size * 0.06)
+        // A reading we couldn't refresh stays visible but dimmed.
+        .opacity(r != nil && problem != nil ? 0.6 : 1)
         .tile(width: size * 1.4, height: size, enabled: tiles)
         .onTapGesture { openApp("/System/Applications/Weather.app") }
+        .help(helpText(r, problem: problem))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Weather, \(city)")
+        .accessibilityValue(r.map { "\(WeatherModel.degrees($0.temp)) Celsius, \(WeatherModel.summary($0.code))" + (problem == nil ? "" : ", may be out of date") }
+                            ?? (problem == .notFound ? "City not found" : (problem == .offline ? "Offline" : "Loading")))
+    }
+
+    private func helpText(_ r: WeatherModel.Reading?, problem: WeatherModel.Problem?) -> String {
+        switch problem {
+        case .notFound?: return "Couldn't find “\(city)”. Use Change City… in the context menu."
+        case .offline?: return r == nil ? "No weather yet: the weather service can't be reached. Trying again in a few minutes."
+                                        : "Last reading \(NW.ago(Date().timeIntervalSince(r!.fetched))): the weather service can't be reached."
+        case nil: return r.map { "\(city): \(WeatherModel.degrees($0.temp)), \(WeatherModel.summary($0.code))" } ?? "Loading weather for \(city)…"
+        }
     }
 }
 
@@ -625,6 +822,9 @@ struct BatteryWidget: View {
                 NSWorkspace.shared.open(url)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery")
+        .accessibilityValue(mon.batteryLevel.map { "\($0) percent" + (mon.charging ? ", charging" : (mon.onAC ? ", on power adapter" : "")) } ?? "No battery, running on mains power")
     }
 }
 
@@ -644,6 +844,9 @@ struct StatsWidget: View {
         .padding(.horizontal, size * 0.12)
         .tile(width: size * 1.3, height: size, enabled: tiles)
         .onTapGesture { openApp("/System/Applications/Utilities/Activity Monitor.app") }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("CPU and memory")
+        .accessibilityValue("CPU \(Int((mon.cpu * 100).rounded())) percent, memory \(Int((mon.memory * 100).rounded())) percent")
     }
 
     private func row(_ label: String, _ v: Double, _ color: Color) -> some View {
@@ -697,6 +900,9 @@ struct PomodoroWidget: View {
         .padding(size * 0.12)
         .tile(width: size, height: size, enabled: tiles)
         .onTapGesture { p.toggle() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Pomodoro")
+        .accessibilityValue("\(mins) minutes \(secs) seconds left, " + (p.running ? "running" : "paused"))
     }
 }
 
@@ -733,6 +939,9 @@ struct StopwatchWidget: View {
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Stopwatch")
+            .accessibilityValue("\(Int(t) / 60) minutes \(Int(t) % 60) seconds, " + (sw.running ? "running" : "stopped"))
         }
         .tile(width: size, height: size, enabled: tiles)
         .onTapGesture { sw.toggle() }
@@ -744,16 +953,27 @@ struct StopwatchWidget: View {
 final class WaterModel: ObservableObject {
     static let shared = WaterModel()
     @Published var count: Int = 0
-    @Published var goal: Int = UserDefaults.standard.object(forKey: "water.goal") as? Int ?? 8 {
-        didSet { UserDefaults.standard.set(goal, forKey: "water.goal") }
+    @Published var goal: Int = min(30, max(1, UserDefaults.standard.object(forKey: "water.goal") as? Int ?? 8)) {
+        didSet {
+            if !(1...30).contains(goal) { goal = min(30, max(1, goal)) }   // (setting it here doesn't re-enter didSet)
+            UserDefaults.standard.set(goal, forKey: "water.goal")
+        }
     }
-    private var today: String { Date().formatted(.iso8601.year().month().day()) }
+    private var today: String { mwFormatter("yyyy-MM-dd").string(from: Date()) }
 
-    private init() { load() }
+    private init() {
+        load()
+        // A new day starts at zero even if nobody clicked since yesterday (midnight, wake from sleep, clock change).
+        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.load() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.load() }
+    }
 
     private func load() {
         let d = UserDefaults.standard
-        count = d.string(forKey: "water.date") == today ? d.integer(forKey: "water.count") : 0
+        let n = d.string(forKey: "water.date") == today ? d.integer(forKey: "water.count") : 0
+        if n != count { count = n }
     }
 
     func add(_ n: Int = 1) {
@@ -789,6 +1009,9 @@ struct WaterWidget: View {
         .padding(size * 0.12)
         .tile(width: size, height: size, enabled: tiles)
         .onTapGesture { w.add() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Drink Water")
+        .accessibilityValue("\(w.count) of \(w.goal) glasses. Activate when you have drunk one.")
     }
 }
 
@@ -805,10 +1028,15 @@ final class VolumeModel: ObservableObject {
         timer = PresenceTimer(interval: 2) { [weak self] in self?.read() }
     }
 
+    /// Compiled once: this runs every 2 s while a dock shows.
+    private static let readScript = NSAppleScript(source: "get volume settings")
+
     func read() {
-        guard let r = runAppleScript("get volume settings") else { return }
-        if let v = r.forKeyword(AEKeyword(0x6F75_766F))?.int32Value { volume = Double(v) / 100 } // 'ouvo'
-        if let m = r.forKeyword(AEKeyword(0x6D75_7465))?.booleanValue { muted = m }            // 'mute'
+        var err: NSDictionary?
+        guard let r = Self.readScript?.executeAndReturnError(&err), err == nil else { return }
+        // Assign only changes: each assignment of a @Published value redraws the tile.
+        if let v = r.forKeyword(AEKeyword(0x6F75_766F))?.int32Value, Double(v) / 100 != volume { volume = Double(v) / 100 } // 'ouvo'
+        if let m = r.forKeyword(AEKeyword(0x6D75_7465))?.booleanValue, m != muted { muted = m }                          // 'mute'
     }
 
     func set(_ v: Double) {
@@ -851,6 +1079,9 @@ struct VolumeWidget: View {
         }
         .tile(width: size, height: size, enabled: tiles)
         .onTapGesture { v.toggleMute() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Volume")
+        .accessibilityValue(v.muted ? "Muted" : "\(Int((v.volume * 100).rounded())) percent")
     }
 }
 
@@ -870,7 +1101,9 @@ final class DarkModeModel: ObservableObject {
     }
 
     func toggle() {
-        runAppleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
+        let r = runAppleScriptChecked("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
+        // -1743: the user said no to "DockDock wants to control System Events" (the prompt itself shows on the first click).
+        if r.error == -1743 { offerAutomationSettings(app: "System Events", for: "Switching between light and dark appearance") }
     }
 }
 
@@ -885,6 +1118,9 @@ struct DarkModeWidget: View {
             .contentTransition(.symbolEffect(.replace))
             .tile(width: size, height: size, enabled: tiles)
             .onTapGesture { m.toggle() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Dark Mode")
+            .accessibilityValue(m.dark ? "On" : "Off")
     }
 }
 
@@ -895,11 +1131,28 @@ final class ClipboardModel: ObservableObject {
     @Published var items: [String] = []
     private var lastChange = NSPasteboard.general.changeCount
     private var timer: Timer?
+    private var users = 0
 
-    private init() {
-        let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in self?.poll() }
+    private init() {}
+
+    /// The history is collected while at least one Clipboard widget is on a dock (even a hidden one: that is the whole
+    /// point of a history) and not at all otherwise. There is no change notification for the pasteboard, so it is a
+    /// light poll with a loose tolerance that the system can coalesce with other wake-ups.
+    func acquire() {
+        users += 1
+        guard timer == nil else { return }
+        lastChange = NSPasteboard.general.changeCount
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.4
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    func release() {
+        users = max(0, users - 1)
+        guard users == 0 else { return }
+        timer?.invalidate()
+        timer = nil
     }
 
     private func poll() {
@@ -920,6 +1173,19 @@ final class ClipboardModel: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(s, forType: .string)
+    }
+}
+
+/// The Clipboard widget's tile: starts and stops the history with the widget (never in gallery previews).
+struct ClipboardTile: View {
+    let size: CGFloat
+    let tiles: Bool
+    let interactive: Bool
+    let action: () -> Void
+    var body: some View {
+        SymbolWidget(size: size, tiles: tiles, symbol: "doc.on.clipboard", action: action)
+            .onAppear { if interactive { ClipboardModel.shared.acquire() } }
+            .onDisappear { if interactive { ClipboardModel.shared.release() } }
     }
 }
 
@@ -978,6 +1244,9 @@ struct TrashWidget: View {
             .themedIcon(theme, style: style)
             .contentShape(Rectangle())
             .onTapGesture { TrashWidget.openTrash() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Trash")
+            .accessibilityValue(mon.trashFull ? "Contains items" : "Empty")
     }
 
     static func openTrash() {

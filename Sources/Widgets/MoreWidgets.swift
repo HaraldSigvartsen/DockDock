@@ -26,8 +26,11 @@ func mwCaption(_ text: String, size: CGFloat) -> some View {
         .minimumScaleFactor(0.7)
 }
 
-/// Runs a process to completion and returns its status and stdout. Blocking: call off the main thread.
-func mwRunProcess(_ path: String, _ args: [String]) -> (status: Int32, out: String) {
+/// Runs a process to completion and returns its status and stdout. Blocking: call off the main thread. A tool that
+/// hangs is asked to stop after `timeout` seconds and killed a second later (status -2), so no widget ever waits
+/// forever or leaves a zombie behind. Output is collected as it arrives, so a helper the tool left running (still
+/// holding the pipe) can't keep us waiting once the tool itself is gone.
+func mwRunProcess(_ path: String, _ args: [String], timeout: TimeInterval = 10) -> (status: Int32, out: String) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
@@ -35,17 +38,55 @@ func mwRunProcess(_ path: String, _ args: [String]) -> (status: Int32, out: Stri
     p.standardOutput = pipe
     p.standardError = FileHandle.nullDevice
     p.standardInput = FileHandle.nullDevice
-    do { try p.run() } catch { return (-1, "") }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    let sink = ProcessOutput()
+    let eof = DispatchSemaphore(value: 0)
+    pipe.fileHandleForReading.readabilityHandler = { h in
+        let d = h.availableData
+        if d.isEmpty { h.readabilityHandler = nil; eof.signal() } else { sink.append(d) }
+    }
+    do { try p.run() } catch { pipe.fileHandleForReading.readabilityHandler = nil; return (-1, "") }
+    let pid = p.processIdentifier
+    let watchdog = DispatchWorkItem {
+        guard p.isRunning else { return }
+        sink.markKilled()
+        p.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { if p.isRunning { kill(pid, SIGKILL) } }
+    }
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
     p.waitUntilExit()
-    return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    watchdog.cancel()
+    _ = eof.wait(timeout: .now() + 1)
+    pipe.fileHandleForReading.readabilityHandler = nil
+    let (data, killed) = sink.snapshot()
+    return (killed ? -2 : p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
 }
 
-func mwFormatter(_ format: String, tz: TimeZone = .current) -> DateFormatter {
+/// Output collected on the file handle's queue, read by the caller once the process is gone.
+final class ProcessOutput {
+    private let lock = NSLock()
+    private var data = Data()
+    private var killed = false
+    func append(_ d: Data) { lock.lock(); data.append(d); lock.unlock() }
+    func markKilled() { lock.lock(); killed = true; lock.unlock() }
+    func snapshot() -> (Data, Bool) { lock.lock(); defer { lock.unlock() }; return (data, killed) }
+}
+
+private let mwFormatterLock = NSLock()
+private var mwFormatterCache: [String: DateFormatter] = [:]
+
+/// A date formatter for `format` in `tz`. Formatters are expensive to build and widgets ask for them on every redraw,
+/// so they are kept (a handful of formats and zones at most).
+func mwFormatter(_ format: String, tz: TimeZone = .autoupdatingCurrent) -> DateFormatter {
+    let key = format + "|" + tz.identifier
+    mwFormatterLock.lock()
+    defer { mwFormatterLock.unlock() }
+    if let f = mwFormatterCache[key] { return f }
     let f = DateFormatter()
     f.locale = appLocale
     f.timeZone = tz
     f.dateFormat = format
+    if mwFormatterCache.count > 64 { mwFormatterCache.removeAll() }
+    mwFormatterCache[key] = f
     return f
 }
 
@@ -675,7 +716,7 @@ struct QuoteOfDayWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                VisibleTimeline(.periodic(from: .now, by: 600)) { _ in content }
+                VisibleTimeline(.everyMinute) { _ in content }   // so the quote changes at midnight, not up to 10 minutes later
             } else {
                 content
             }
@@ -785,7 +826,7 @@ struct TimeZonesWidget: View {
     var body: some View {
         Group {
             if ctx.interactive {
-                VisibleTimeline(.periodic(from: .now, by: 10)) { tl in content(tl.date) }
+                VisibleTimeline(.everyMinute) { tl in content(tl.date) }   // hours and minutes only
             } else {
                 content(Date())
             }
@@ -799,7 +840,7 @@ struct TimeZonesWidget: View {
         let zones = MWZones.zones(ctx)
         let fontSize = zones.count <= 2 ? s * 0.22 : s * 0.175
         var local = Calendar(identifier: .gregorian)
-        local.timeZone = .current
+        local.timeZone = .autoupdatingCurrent
         return VStack(spacing: zones.count <= 2 ? s * 0.1 : s * 0.05) {
             ForEach(Array(zones.enumerated()), id: \.offset) { _, id in
                 let tz = TimeZone(identifier: id) ?? .current
@@ -968,39 +1009,43 @@ struct MWSunPlace {
 final class MWSunModel: ObservableObject {
     static let shared = MWSunModel()
     @Published private(set) var places: [String: MWSunPlace] = [:]
+    /// Cities the geocoder doesn't know.
     @Published private(set) var failed: Set<String> = []
+    /// Cities that couldn't be looked up because the service wasn't reachable.
+    @Published private(set) var offline: Set<String> = []
     private var inFlight: Set<String> = []
+    private var retryAfter: [String: Date] = [:]
 
-    func place(_ city: String) -> MWSunPlace? { places[city.lowercased()] }
+    func place(_ city: String) -> MWSunPlace? { places[city.lowercased()] ?? GeoCache.cached(city).map(Self.place) }
 
     func isLoading(_ city: String) -> Bool { inFlight.contains(city.lowercased()) }
 
-    private static func geocode(_ city: String) async -> MWSunPlace? {
-        do {
-            var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
-            c.queryItems = [.init(name: "name", value: city), .init(name: "count", value: "1"), .init(name: "language", value: "en")]
-            let (data, _) = try await URLSession.shared.data(from: c.url!)
-            struct G: Decodable {
-                struct P: Decodable { let name: String; let latitude: Double; let longitude: Double; let timezone: String? }
-                let results: [P]?
-            }
-            guard let p = try JSONDecoder().decode(G.self, from: data).results?.first else { return nil }
-            return MWSunPlace(name: p.name, lat: p.latitude, lon: p.longitude,
-                              tz: p.timezone.flatMap { TimeZone(identifier: $0) } ?? .current)
-        } catch { return nil }
+    private static func place(_ p: GeoPlace) -> MWSunPlace {
+        MWSunPlace(name: p.name, lat: p.lat, lon: p.lon, tz: p.timezone.flatMap { TimeZone(identifier: $0) } ?? .autoupdatingCurrent)
     }
 
-    /// Geocodes with Open-Meteo (same service as the Weather widget).
+    /// Geocodes with Open-Meteo (same service and cache as the Weather widget); a city is only ever looked up once.
     func load(_ city: String, force: Bool = false) {
         let key = city.lowercased()
-        guard !inFlight.contains(key), force || (places[key] == nil) else { return }
+        guard !inFlight.contains(key) else { return }
+        if !force {
+            if places[key] != nil || GeoCache.cached(city) != nil { return }
+            if let t = retryAfter[key], t > Date() { return }
+        }
         inFlight.insert(key)
         failed.remove(key)
-        Task {
-            let found = await Self.geocode(city)
-            await MainActor.run {
-                self.inFlight.remove(key)
-                if let found { self.places[key] = found } else { self.failed.insert(key) }
+        offline.remove(key)
+        Task { @MainActor in
+            defer { self.inFlight.remove(key) }
+            do {
+                let found = try await GeoCache.locate(city)
+                self.places[key] = Self.place(found)
+            } catch WidgetNet.Failure.notFound {
+                self.failed.insert(key)
+                self.retryAfter[key] = Date().addingTimeInterval(30 * 60)
+            } catch {
+                self.offline.insert(key)
+                self.retryAfter[key] = Date().addingTimeInterval(5 * 60)
             }
         }
     }
@@ -1018,7 +1063,9 @@ struct SunTimesWidget: View {
         let place: MWSunPlace? = ctx.interactive ? model.place(city) : Self.sampleOslo
         Group {
             if ctx.interactive {
-                VisibleTimeline(.periodic(from: .now, by: 60)) { tl in content(place, tl.date) }
+                VisibleTimeline(.everyMinute) { tl in
+                    content(model.place(city), tl.date).onAppear { model.load(city) }   // retries a failed lookup after 5 minutes
+                }
             } else {
                 content(place, Date())
             }
@@ -1047,6 +1094,8 @@ struct SunTimesWidget: View {
             case nil:
                 if model.failed.contains(city.lowercased()) {
                     note("exclamationmark.triangle", "City not found")
+                } else if model.offline.contains(city.lowercased()) {
+                    note("icloud.slash", "Offline")
                 } else {
                     note("location", "Locating…")
                 }

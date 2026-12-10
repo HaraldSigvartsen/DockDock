@@ -8,7 +8,8 @@ let appLocale = Locale(identifier: "en_GB")
 let appCalendar: Calendar = {
     var c = Calendar(identifier: .iso8601)
     c.locale = appLocale
-    c.timeZone = .current
+    // Follows the system when the Mac changes time zone (travel, automatic zone), not just the one at launch.
+    c.timeZone = .autoupdatingCurrent
     return c
 }()
 
