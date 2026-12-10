@@ -1209,7 +1209,13 @@ struct GeneralPage: View {
                 ToggleRow(title: "Swipe sideways to switch Profile", isOn: store.binding(\.scrollToSwitchProfile))
                 ToggleRow(title: "Show Docks in full screen",
                           info: "Off: a display with a full-screen app has no Dock. On: the Dock slides in when the pointer rests at its edge.",
-                          last: true, isOn: store.binding(\.showDocksInFullScreen))
+                          isOn: store.binding(\.showDocksInFullScreen))
+                ToggleRow(title: "Modifier clicks like the macOS Dock",
+                          info: "⌘-click shows the app in Finder. ⌥-click switches to it and hides the app you came from. ⌘⌥-click hides all the others.",
+                          isOn: store.binding(\.modifierClicks))
+                ToggleRow(title: "Hide Docks from screen sharing",
+                          info: "Keeps the Docks and their previews out of screen sharing, recordings and screenshots.",
+                          last: true, isOn: store.binding(\.hideFromScreenSharing))
             }
 
             Card(title: "Notifications & previews") {

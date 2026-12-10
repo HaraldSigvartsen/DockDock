@@ -597,6 +597,10 @@ struct DockSettings: Codable, Equatable {
     /// "Move & Resize" for a running app's windows (halves, quarters, fill, center) from its right-click menu and its
     /// window previews, inside the area the docks leave free (WindowLayout.swift). Needs Accessibility.
     var windowLayout: Bool = true
+    /// ⌘-click shows an app in Finder, ⌥-click hides the app you came from, ⌘⌥-click hides all others, as on the macOS Dock.
+    var modifierClicks: Bool = true
+    /// Keeps the docks and their previews out of screen sharing, recordings and screenshots (NSWindow.sharingType).
+    var hideFromScreenSharing: Bool = false
     /// Bumped when a release changes defaults that existing configs should pick up once.
     var uiRevision: Int = DockSettings.currentRevision
     static let currentRevision = 3
@@ -624,6 +628,8 @@ struct DockSettings: Codable, Equatable {
         windowPreviews = v(.windowPreviews, d.windowPreviews)
         windowPreviewDelay = v(.windowPreviewDelay, d.windowPreviewDelay)
         windowLayout = v(.windowLayout, d.windowLayout)
+        modifierClicks = v(.modifierClicks, d.modifierClicks)
+        hideFromScreenSharing = v(.hideFromScreenSharing, d.hideFromScreenSharing)
         uiRevision = v(.uiRevision, 0)
     }
 }

@@ -21,6 +21,16 @@ enum AppActions {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: cfg)
     }
 
+    /// ⌘⌥-click on an app that isn't running yet: open it, then hide everything else once it has launched.
+    static func hideOthersAfterLaunch(path: String) {
+        let target = URL(fileURLWithPath: path).standardizedFileURL.path
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if let started = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL.path == target }) {
+                hideOthers(started)
+            }
+        }
+    }
+
     static func isFinder(_ app: NSRunningApplication) -> Bool { app.bundleIdentifier == finderID }
 
     /// Finder can't be quit the normal way, so its menu offers "Lukk alle vinduer" instead.

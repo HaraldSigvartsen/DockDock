@@ -6,6 +6,40 @@ import ApplicationServices
 enum SelfTestNative {
     static func run(_ check: (Bool, String) -> Void) {
         layout(check)
+        dockBehaviour(check)
+    }
+
+    private static func dockBehaviour(_ check: (Bool, String) -> Void) {
+        let cmd = NSEvent.ModifierFlags.command, opt = NSEvent.ModifierFlags.option
+        check(DockClick.kind([cmd], enabled: true) == .revealInFinder
+              && DockClick.kind([opt], enabled: true) == .hidePrevious
+              && DockClick.kind([cmd, opt], enabled: true) == .hideOthers
+              && DockClick.kind([], enabled: true) == .normal
+              && DockClick.kind([.shift], enabled: true) == .normal
+              && DockClick.kind([cmd, .shift], enabled: true) == .normal
+              && DockClick.kind([.control], enabled: true) == .normal
+              && DockClick.kind([cmd], enabled: false) == .normal && DockClick.kind([cmd, opt], enabled: false) == .normal,
+              "modifier clicks: ⌘ shows in Finder, ⌥ hides the previous app, ⌘⌥ hides the others; other keys and the off switch change nothing")
+        check(DockClick.previous(frontmost: 10, clicked: 20, me: 1) == 10
+              && DockClick.previous(frontmost: 20, clicked: 20, me: 1) == nil
+              && DockClick.previous(frontmost: 1, clicked: 20, me: 1) == nil
+              && DockClick.previous(frontmost: nil, clicked: 20, me: 1) == nil,
+              "⌥-click never hides the clicked app, DockDock itself or nothing")
+        check(DockPoof.shouldShow(reduceMotion: false, removed: true) && !DockPoof.shouldShow(reduceMotion: true, removed: true)
+              && !DockPoof.shouldShow(reduceMotion: false, removed: false),
+              "the poof shows when an item is dragged out, and not with Reduce Motion")
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false
+        ScreenSharingPrivacy.apply(to: w, hidden: true)
+        let hidden = w.sharingType
+        ScreenSharingPrivacy.apply(to: w, hidden: false)
+        check(hidden == .none && w.sharingType == .readOnly && ScreenSharingPrivacy.type(hidden: true) == .none,
+              "hiding from screen sharing sets the window's sharing type to none, and back to read-only when off")
+        let s = DockSettings()
+        let old = try? JSONDecoder().decode(DockSettings.self, from: Data("{}".utf8))
+        check(s.modifierClicks && !s.hideFromScreenSharing && old?.modifierClicks == true && old?.hideFromScreenSharing == false
+              && ["modifierClicks", "hideFromScreenSharing"].allSatisfy { SettingsCatalog.keys[.general]?.contains($0) == true },
+              "modifier clicks default on, hiding from screen sharing defaults off, both have a Settings home and survive old configs")
     }
 
     private static func layout(_ check: (Bool, String) -> Void) {

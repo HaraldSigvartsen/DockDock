@@ -180,6 +180,8 @@ final class WPModel: ObservableObject {
     @Published var thumbs: [String: NSImage] = [:]
     @Published var canCapture = false
     @Published var canClose = true
+    /// Left, Right, Fill and the quarters on a hovered card (WindowLayout.swift); off without Accessibility or with the setting off.
+    @Published var canLayout = false
     @Published var hoveredID: String?
     @Published var appeared = false
     @Published var scaleAnchor = UnitPoint.bottom
@@ -188,6 +190,7 @@ final class WPModel: ObservableObject {
     var onSelect: @MainActor (WPWindow) -> Void = { _ in }
     var onClose: @MainActor (WPWindow) -> Void = { _ in }
     var onMinimize: @MainActor (WPWindow) -> Void = { _ in }
+    var onLayout: @MainActor (WPWindow, WindowLayoutAction) -> Void = { _, _ in }
     var onRequestAccess: @MainActor () -> Void = {}
 }
 
@@ -425,6 +428,7 @@ final class WindowPreviewController {
         model.windows = list
         model.canCapture = canCapture
         model.canClose = canClose
+        model.canLayout = canClose && Store.shared.settings.windowLayout
         model.hoveredID = nil
 
         shownAnchor = v
@@ -436,6 +440,7 @@ final class WindowPreviewController {
 
         if !isShown {
             let p = panel ?? makePanel(model)
+            ScreenSharingPrivacy.apply(to: p, hidden: Store.shared.settings.hideFromScreenSharing)
             generation += 1   // cancels a pending teardown
             if phase == .hidden {
                 model.appeared = false
@@ -483,6 +488,7 @@ final class WindowPreviewController {
         m.onSelect = { [weak self] w in self?.select(w) }
         m.onClose = { [weak self] w in self?.close(w) }
         m.onMinimize = { [weak self] w in self?.minimize(w) }
+        m.onLayout = { [weak self] w, a in self?.layout(w, a) }
         m.onRequestAccess = { [weak self] in
             self?.dismiss()
             WPWindowSource.requestScreenRecording()
@@ -637,6 +643,13 @@ final class WindowPreviewController {
         guard let model else { return }
         DispatchQueue.global(qos: .userInteractive).async { WPWindowSource.close(w) }
         applyEdit(WPWindowList.removing(w.id, from: model.windows))
+    }
+
+    /// Tiles the window (Left, Right, Fill …) and puts the preview away, like choosing it from the green button's menu.
+    private func layout(_ w: WPWindow, _ action: WindowLayoutAction) {
+        guard let ax = w.ax else { return }
+        WindowLayout.perform(action, on: ax, activate: NSRunningApplication(processIdentifier: model?.pid ?? 0))
+        dismiss()
     }
 
     private func minimize(_ w: WPWindow) {
@@ -1082,6 +1095,8 @@ struct WPPanelView: View {
                       onSelect: { model.onSelect(w) },
                       onClose: { model.onClose(w) },
                       onMinimize: { model.onMinimize(w) },
+                      layoutActions: model.canLayout && !w.minimized && w.ax != nil ? WindowLayoutAction.previewStrip : [],
+                      onLayout: { model.onLayout(w, $0) },
                       onHover: { inside in
                           if inside { model.hoveredID = w.id } else if model.hoveredID == w.id { model.hoveredID = nil }
                       })
@@ -1121,6 +1136,8 @@ struct WPCard: View {
     let onSelect: @MainActor () -> Void
     let onClose: @MainActor () -> Void
     let onMinimize: @MainActor () -> Void
+    var layoutActions: [WindowLayoutAction] = []
+    var onLayout: @MainActor (WindowLayoutAction) -> Void = { _ in }
     let onHover: @MainActor (Bool) -> Void
 
     private var title: String { window.title.isEmpty ? fallbackTitle : window.title }
@@ -1151,9 +1168,35 @@ struct WPCard: View {
                 .padding(.top, 1).padding(.leading, 1)
             }
         }
+        .overlay(alignment: .top) {
+            if hovered, !layoutActions.isEmpty {
+                layoutStrip.padding(.top, WPMetrics.cardPad + metrics.thumbH * 0.36)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .onTapGesture { onSelect() }
         .background { if interactive { WPHoverTracker(onChange: onHover) } }
+    }
+
+    /// Window layout buttons over the thumbnail while it is hovered: one click tiles the window.
+    private var layoutStrip: some View {
+        HStack(spacing: 2) {
+            ForEach(layoutActions) { a in
+                Button { onLayout(a) } label: {
+                    Image(systemName: a.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 24, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(a.title)
+            }
+        }
+        .padding(.horizontal, 5).padding(.vertical, 3)
+        .background(Capsule().fill(Color.black.opacity(0.62)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
     }
 
     /// The window's (or image's) shape, aspect-fit into the thumbnail box.

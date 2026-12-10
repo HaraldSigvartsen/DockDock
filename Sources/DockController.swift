@@ -432,6 +432,7 @@ final class DockController: NSObject {
     func relayout() {
         defer { WindowClearance.shared.docksChanged() }
         wake()
+        ScreenSharingPrivacy.apply(to: panel, hidden: settings.hideFromScreenSharing)
         let d = dock
         let store = Store.shared
         let target = d.screenMode == .pointer ? (currentScreen ?? screen(for: d)) : screen(for: d)
@@ -719,6 +720,7 @@ final class DockController: NSObject {
                AppDelegate.shared?.dock(under: mouse, except: dockID) == nil {
                 withAnimation(.spring(duration: 0.3)) { Store.shared.remove(dragged) }
                 NSSound(named: "Pop")?.play()
+                DockPoof.show(at: mouse)
             }
         }
 

@@ -319,6 +319,7 @@ private struct StackListRow: View {
         host.frame = NSRect(origin: .zero, size: frame.size)
         p.contentView = host
         p.setFrame(frame, display: false)
+        ScreenSharingPrivacy.apply(to: p, hidden: Store.shared.settings.hideFromScreenSharing)
         p.orderFrontRegardless()
         panel = p
     }
