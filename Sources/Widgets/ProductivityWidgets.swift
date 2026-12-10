@@ -62,18 +62,17 @@ final class RemindersWidgetModel: ObservableObject {
     private var refs: [String: EKReminder] = [:]
     private var started = false
     private var observing = false
-    private var timer: Timer?
+    private var timer: PresenceTimer?
     private var fetchToken: Any?
 
     private init() {}
 
-    /// Starts polling (60 s) and reads the current authorization. Never prompts. Idempotent.
+    /// Starts polling (60 s while a dock shows) and reads the current authorization. Never prompts. Idempotent.
     func start() {
         guard !started else { return }
         started = true
-        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.reload() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        // Once a minute, but only while a dock is showing (and once as it appears): nothing polls EventKit while hidden.
+        timer = PresenceTimer(interval: 60, tolerance: 5) { [weak self] in self?.reload() }
         reload()
     }
 

@@ -240,7 +240,7 @@ struct WidgetContent: View {
             case .pomodoro: PomodoroWidget(size: size, tiles: tiles, accent: accent)
             case .stopwatch: StopwatchWidget(size: size, tiles: tiles, accent: accent)
             case .water: WaterWidget(size: size, tiles: tiles)
-            case .volume: VolumeWidget(size: size, tiles: tiles, accent: accent)
+            case .volume: VolumeWidget(size: size, tiles: tiles, accent: accent, interactive: interactive)
             case .darkMode: DarkModeWidget(size: size, tiles: tiles)
             case .screenshot: SymbolWidget(size: size, tiles: tiles, symbol: "camera.viewfinder") {
                 openApp("/System/Applications/Utilities/Screenshot.app")
@@ -1057,12 +1057,36 @@ struct VolumeWidget: View {
     let size: CGFloat
     let tiles: Bool
     let accent: Color
-    @ObservedObject var v = VolumeModel.shared
+    /// false in gallery previews: a sample level, and the model (an AppleScript read every 2 s) isn't even created.
+    var interactive = true
+
+    var body: some View {
+        if interactive { Live(size: size, tiles: tiles, accent: accent) } else { VolumeFace(size: size, tiles: tiles, accent: accent, volume: 0.6, muted: false) }
+    }
+
+    private struct Live: View {
+        let size: CGFloat
+        let tiles: Bool
+        let accent: Color
+        @ObservedObject var v = VolumeModel.shared
+        var body: some View {
+            VolumeFace(size: size, tiles: tiles, accent: accent, volume: v.volume, muted: v.muted)
+                .onTapGesture { v.toggleMute() }
+        }
+    }
+}
+
+struct VolumeFace: View {
+    let size: CGFloat
+    let tiles: Bool
+    let accent: Color
+    let volume: Double
+    let muted: Bool
 
     var symbol: String {
-        if v.muted || v.volume == 0 { return "speaker.slash.fill" }
-        if v.volume < 0.34 { return "speaker.wave.1.fill" }
-        if v.volume < 0.67 { return "speaker.wave.2.fill" }
+        if muted || volume == 0 { return "speaker.slash.fill" }
+        if volume < 0.34 { return "speaker.wave.1.fill" }
+        if volume < 0.67 { return "speaker.wave.2.fill" }
         return "speaker.wave.3.fill"
     }
 
@@ -1072,16 +1096,15 @@ struct VolumeWidget: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.14))
-                    Capsule().fill(v.muted ? Color.secondary : accent).frame(width: max(3, g.size.width * v.volume))
+                    Capsule().fill(muted ? Color.secondary : accent).frame(width: max(3, g.size.width * volume))
                 }
             }
             .frame(width: size * 0.62, height: max(3, size * 0.07))
         }
         .tile(width: size, height: size, enabled: tiles)
-        .onTapGesture { v.toggleMute() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Volume")
-        .accessibilityValue(v.muted ? "Muted" : "\(Int((v.volume * 100).rounded())) percent")
+        .accessibilityValue(muted ? "Muted" : "\(Int((volume * 100).rounded())) percent")
     }
 }
 

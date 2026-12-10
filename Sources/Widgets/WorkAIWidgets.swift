@@ -237,8 +237,12 @@ final class OutlookWidgetAgenda: ObservableObject {
         let dayStart = cal.startOfDay(for: now)
         let end = cal.date(byAdding: .day, value: Self.days, to: dayStart) ?? now.addingTimeInterval(Double(Self.days) * 86_400)
         let pred = store.predicateForEvents(withStart: dayStart, end: end, calendars: nil)
+        // A week of a very busy (or huge, subscribed) calendar can hold thousands of events: the popover lists the first
+        // 300 by start time, which is far more than it can show, and building rows for the rest would only cost time.
         upcoming = store.events(matching: pred)
             .filter { $0.endDate > now }
+            .sorted { $0.startDate < $1.startDate }
+            .prefix(300)
             .map(OutlookWidgetMeeting.init(event:))
     }
 
