@@ -283,6 +283,9 @@ private struct StackListRow: View {
 
     var isShowing: Bool { panel?.isVisible ?? false }
 
+    /// Who the fan belongs to: two docks can show the same folder (same profile), and one closing must not hide the other's fan.
+    nonisolated static func owner(dock: UUID, popover: String) -> String { dock.uuidString + "/" + popover }
+
     /// The fan's own panel: clicks on it are the fan's, not clicks outside the popover.
     func owns(_ window: NSWindow) -> Bool { window === panel }
 

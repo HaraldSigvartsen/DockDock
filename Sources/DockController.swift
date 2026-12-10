@@ -954,7 +954,7 @@ final class DockController: NSObject {
         let open = state.openPopover
         closePopover(reason)
         MainActor.assumeIsolated {
-            if let open { StackFan.shared.hide(owner: open) }
+            if let open { StackFan.shared.hide(owner: StackFan.owner(dock: dockID, popover: open)) }
             WindowPreview.hide()
         }
     }

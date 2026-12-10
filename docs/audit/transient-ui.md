@@ -52,7 +52,7 @@ What was wrong or missing:
 | 6 | A popover whose tile is removed (widget removed, profile switched, edge changed) kept the dock out for good | fixed: `relayout` closes a popover with no tile or after an edge change |
 | 7 | A folder open with no tile on screen to fan out of (`anchor.screenFrame == nil`) set `openPopover` and showed nothing | fixed: closes |
 | 8 | Fan: clicking an app icon or the bar left the fan open; Esc only with keyboard mode | fixed: the dock popover rules cover the fan; its separate monitors are gone |
-| 9 | Fan shown for dock B while dock A's fan was open left A's `openPopover` set | fixed: one popover at a time |
+| 9 | Fan shown for dock B while dock A's fan was open left A's `openPopover` set; two docks showing the same folder could hide each other's fan | fixed: one popover at a time, and the fan is owned by dock + folder |
 | 10 | `teardown()` (dock deleted/turned off) did not close its popover, fan or preview; a preview whose icon vanished stayed until the pointer left | fixed |
 | 11 | Hiding a dock with its hotkey while a popover was open: the popover kept it visible | fixed: the hotkey closes the popover first; `state.visible` going false closes everything |
 | 12 | An open popover kept the 60/120 Hz frame loop running (nothing moves) | fixed: only dragging, moving, previews, jiggle and keyboard mode keep the loop awake; a popover still keeps the dock *out* |
@@ -86,8 +86,9 @@ popover open closes the popover first (the local monitor runs before the panel h
   nothing to audit. When it is built it should open through `togglePopover` and so inherits all of the above.
 - **Update alert** (`Updater.offer`) activates DockDock and runs a modal alert at an unpredictable moment when the
   notification can't be posted; it waits for full screen but not for typing. Not changed: a user-visible alert is its job.
-- **Hover highlights inside four widget popovers** (`onHover` in Bookmarks, Shelf, Emoji, Quote-like rows) should work
-  without activation (SwiftUI's hosting view tracks `activeAlways`), unverified by eye.
+- **Hover highlights in four widget popover rows** (`onHover` in ProductivityWidgets, MoreWidgets, FileWidgets ×2) should
+  work without activation (SwiftUI's hosting view tracks `activeAlways`, measured), unverified by eye. If one doesn't, use
+  `WPHoverTracker` (WindowPreview.swift) there.
 - **Window previews** close when the pointer leaves for 0.3 s (hover surface, not a click surface); Space, app
   activation, display and app quit already hid them. Esc needs Accessibility (the panel is never key).
 - Activating a popover's text field right as it opens takes up to ~0.15 s; typing in that gap goes to the old app.
