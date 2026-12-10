@@ -240,7 +240,7 @@ struct JiggleItemEditor: View {
                 }
                 if item.kind != .separator {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.kind == .widget ? "Accent color" : "Icon tint").font(.caption).foregroundStyle(.secondary)
+                        Text(item.kind == .widget ? "Accent colour" : "Icon tint").font(.caption).foregroundStyle(.secondary)
                         DETintPicker(itemID: itemID, hex: item.config?["tint"], accent: store.dock(dockID).theme.accent.color)
                     }
                 }

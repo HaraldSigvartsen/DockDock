@@ -190,6 +190,12 @@ enum WidgetGalleryCatalog {
     /// The widgets whose previews would read the Mac (devices, clipboard): the detail pane doesn't draw their popover.
     static let popoverNotPreviewed: Set<String> = ["soundDevices", "eject"]
 
+    // MARK: Suggested
+
+    /// A short list for someone who doesn't know where to start (the Content page's first tab): the everyday ones,
+    /// one of each kind (time, weather, calendar, music, Mac, notes, clipboard).
+    static let suggested: [WidgetKind] = [.clock, .weather, .nextEvent, .nowPlaying, .battery, .notes, .timer, .stats, .clipboard]
+
     // MARK: Sections
 
     /// Newest first.
@@ -231,6 +237,27 @@ enum WidgetGalleryCatalog {
             return t.hasPrefix(q) ? 0 : (t.split(separator: " ").contains { $0.hasPrefix(q) } ? 1 : (t.contains(q) ? 2 : 3))
         }
         return hits.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+}
+
+/// The last list the gallery showed, as a short string.
+enum GalleryMemory {
+    static let key = "galleryLastSection"
+    static func name(_ s: GallerySection) -> String {
+        switch s {
+        case .all: return "all"
+        case .added: return "added"
+        case .new: return "new"
+        case .category(let c): return "cat:" + c
+        }
+    }
+    static func section(named n: String) -> GallerySection? {
+        switch n {
+        case "all": return .all
+        case "added": return .added
+        case "new": return .new
+        default: return n.hasPrefix("cat:") ? .category(String(n.dropFirst(4))) : nil
+        }
     }
 }
 
@@ -295,6 +322,15 @@ final class WidgetGalleryModel: ObservableObject {
         section = s
         query = ""
         selected = visible.first
+        if !AppDelegate.isToolRun { UserDefaults.standard.set(GalleryMemory.name(s), forKey: GalleryMemory.key) }
+    }
+
+    /// The list the gallery was last left on (the window opens there next time).
+    func restoreSection() {
+        guard let name = UserDefaults.standard.string(forKey: GalleryMemory.key),
+              let s = GalleryMemory.section(named: name), WidgetGalleryCatalog.sections.contains(s) else { return }
+        section = s
+        query = ""
     }
 
     /// Adds one widget to the target dock the way the Content page does (`Store.add`) and says so on the button.

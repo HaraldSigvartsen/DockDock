@@ -204,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @MainActor private func snapshotSettings(to path: String, page: String, dockIndex: Int?) {
         SettingsNav.shared.page = SettingsPage.named(page) ?? .docks
         let args = CommandLine.arguments
+        SnapshotFixture.apply(args)
         if let j = args.firstIndex(of: "--category"), j + 1 < args.count { DEModel.shared.category = args[j + 1] }
         let docks = Store.shared.config.docks
         if let i = dockIndex, i < docks.count { SettingsNav.shared.selectedDock = docks[i].id }
@@ -512,12 +513,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let page { SettingsNav.shared.page = page }
         if settingsWindow == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
-                             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "DockDock"
+            // Fixed width (the pages are laid out for it), but taller is allowed: more of a page shows without scrolling.
+            w.contentMinSize = NSSize(width: 900, height: 520)
+            w.contentMaxSize = NSSize(width: 900, height: 4000)
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
-            w.contentViewController = NSHostingController(rootView: SettingsView().appLocaleEnvironment())
+            let host = NSHostingController(rootView: SettingsView().appLocaleEnvironment())
+            host.sizingOptions = []   // the window's own size rules, not the content's ideal size
+            w.contentViewController = host
+            w.setContentSize(NSSize(width: 900, height: 640))
             w.isReleasedWhenClosed = false
             w.center()
             settingsWindow = w

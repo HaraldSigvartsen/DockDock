@@ -9,6 +9,7 @@ enum SelfTestSettings {
         words(check)
         widgets(check)
         MainActor.assumeIsolated { disclosure(check) }
+        SelfTestSettingsQA.run(check)
     }
 
     private static func labels(_ value: Any) -> [String] { Mirror(reflecting: value).children.compactMap(\.label) }

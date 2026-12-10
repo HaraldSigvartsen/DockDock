@@ -379,10 +379,12 @@ final class ShortcutRecording: ObservableObject {
             if e.keyCode == UInt16(kVK_Escape) { self.stop(); return nil }
             let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
             guard let s = KeyShortcut.from(keyCode: Int(e.keyCode), flags: flags, characters: e.charactersIgnoringModifiers) else {
-                self.note = "Hold ⌃, ⌥ or ⌘ as well"
+                self.note = "Add ⌃ or ⌥ too"
                 return nil
             }
             if s.isReserved { self.note = "Used by another DockDock shortcut"; return nil }
+            if let why = s.problem { self.note = why; return nil }
+            self.note = nil
             set(s)
             self.stop()
             return nil
@@ -417,7 +419,7 @@ struct ShortcutRecorder: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("Click, then press the new shortcut. Esc cancels.")
+            .help("Click, then press the new shortcut with ⌃ or ⌥. Esc cancels.")
         }
         .onDisappear { rec.stop() }
     }

@@ -19,6 +19,7 @@ final class WidgetGalleryWindow: NSObject, NSWindowDelegate {
     func show(dock: UUID? = nil, quietly: Bool = false) {
         let model = WidgetGalleryModel.shared
         if let dock, Store.shared.dockConfig(dock) != nil { model.dockID = dock }
+        if window == nil, !quietly, !AppDelegate.isToolRun { model.restoreSection() }
         model.fixSelection()
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: GL.defaultSize.width, height: GL.defaultSize.height),
@@ -189,7 +190,7 @@ private struct GallerySidebar: View {
             Spacer(minLength: 8)
             Divider().padding(.horizontal, 12)
             VStack(alignment: .leading, spacing: 2) {
-                footerButton("Add App or Folder…", symbol: "app.badge.plus") {
+                footerButton("Add App or Folder…", symbol: "plus.app") {
                     AppDelegate.shared.pickAndAdd(dock: model.targetDock)
                 }
                 footerButton("Add Separator", symbol: "line.diagonal") {
@@ -417,6 +418,11 @@ private struct GalleryCard: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.selected = kind; model.add(kind) }
         .onTapGesture { model.selected = kind }
+        // Drag onto the Dock editor on the Content page or onto a real Dock.
+        .onDrag {
+            DEModel.shared.beginDrag(.widget(kind))
+            return NSItemProvider(object: PaletteDrop.payload(kind) as NSString)
+        }
         .help(WidgetGalleryCatalog.blurb(kind))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -682,6 +688,7 @@ extension AppDelegate {
         func option(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let dark = args.contains("--dark")
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        SnapshotFixture.apply(args)
         let model = WidgetGalleryModel.shared
         if let n = option("--dock").flatMap(Int.init), n < Store.shared.config.docks.count { model.dockID = Store.shared.config.docks[n].id }
         if let i = args.firstIndex(of: "--snapshot-gallery"), i + 2 < args.count, !args[i + 2].hasPrefix("--") {

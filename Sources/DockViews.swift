@@ -788,6 +788,7 @@ struct ItemDropDelegate: DropDelegate {
             let text = info.itemProviders(for: [.text])
             guard !text.isEmpty else { return false }
             let before = target?.id
+            PaletteDrop.accept(text, dockID: dockID, before: before)   // a widget dragged out of Settings
             loadDraggedItemIDs(text) { ids in
                 withAnimation(.spring(duration: 0.3)) {
                     for id in ids { Store.shared.moveItem(id, toDock: dockID, before: before) }
@@ -836,6 +837,7 @@ struct BarDropDelegate: DropDelegate {
         guard !providers.isEmpty else {
             let text = info.itemProviders(for: [.text])
             guard !text.isEmpty else { return false }
+            PaletteDrop.accept(text, dockID: dockID, before: nil)   // a widget dragged out of Settings
             loadDraggedItemIDs(text) { ids in
                 withAnimation(.spring(duration: 0.3)) {
                     for id in ids { Store.shared.moveItem(id, toDock: dockID, before: nil) }

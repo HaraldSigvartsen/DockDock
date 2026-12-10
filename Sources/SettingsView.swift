@@ -72,17 +72,29 @@ final class SettingsNav: ObservableObject {
 final class LoginModel: ObservableObject {
     static let shared = LoginModel()
     @Published var enabled = SMAppService.mainApp.status == .enabled
+    /// Registered, but macOS wants the person to approve it in System Settings → Login Items first.
+    @Published var needsApproval = SMAppService.mainApp.status == .requiresApproval
     @Published var error: String?
 
-    func refresh() { enabled = SMAppService.mainApp.status == .enabled }
+    func refresh() {
+        let status = SMAppService.mainApp.status
+        enabled = status == .enabled
+        needsApproval = status == .requiresApproval
+    }
 
     func set(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            // (The system's own wording is a code in a domain; this says where to go instead.)
+            self.error = "Couldn’t change this. Use System Settings → General → Login Items."
+        }
         refresh()
     }
+
+    /// What the "Open at login" row says under its title.
+    var note: String? { error ?? (needsApproval ? "Approve DockDock in System Settings → Login Items" : nil) }
 }
 
 private extension Store {
@@ -106,6 +118,7 @@ struct SettingsView: View {
     var height: CGFloat = 640
     @ObservedObject var nav = SettingsNav.shared
     @ObservedObject var store = Store.shared
+    @Environment(\.colorScheme) private var scheme
 
     private var content: some View {
         VStack(alignment: .leading, spacing: SK.s5) {
@@ -127,8 +140,10 @@ struct SettingsView: View {
             Divider()
             ScrollView { content }.id(nav.page)
         }
-        .frame(width: 900, height: height)
-        .tint(store.dock(nav.dock).theme.accent.color)
+        .ignoresSafeArea()
+        .frame(width: 900)
+        .frame(minHeight: 520, idealHeight: height, maxHeight: .infinity)
+        .tint(store.dock(nav.dock).theme.accent.settingsTint(dark: scheme == .dark))
         .appLocaleEnvironment()
     }
 
@@ -140,7 +155,7 @@ struct SettingsView: View {
                     .resizable().frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("DockDock").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text("Version " + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0")).font(.caption).foregroundStyle(.secondary)
+                    Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 10)
@@ -342,35 +357,42 @@ struct DockPicker: View {
 
     var body: some View {
         let sel = nav.dock
-        HStack(spacing: SK.s2) {
-            ForEach(store.config.docks) { d in
-                let on = d.id == sel
-                let accent = d.theme.accent.color
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) { nav.selectedDock = d.id }
-                } label: {
-                    HStack(spacing: 7) {
-                        DockGlyph(edge: d.edge, align: d.align, color: on ? .white : accent)
-                        Text(d.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        if !d.enabled {
-                            Text("off").font(.system(size: 10, weight: .bold)).opacity(0.7)
+        HStack(alignment: .top, spacing: SK.s2) {
+            // Chips wrap onto more rows when there are many Docks or long names, instead of being squeezed.
+            FlowLayout(spacing: SK.s2, rowSpacing: SK.s2) {
+                ForEach(store.config.docks) { d in
+                    let on = d.id == sel
+                    let accent = d.theme.accent.color
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) { nav.selectedDock = d.id }
+                    } label: {
+                        HStack(spacing: 7) {
+                            DockGlyph(edge: d.edge, align: d.align, color: on ? d.theme.accent.readableText : accent)
+                            Text(d.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                .frame(maxWidth: 170, alignment: .leading)
+                                .fixedSize(horizontal: true, vertical: false)
+                            if !d.enabled {
+                                Text("off").font(.system(size: 10, weight: .bold)).opacity(0.7).fixedSize()
+                            }
                         }
+                        .padding(.horizontal, 11).padding(.vertical, 6)
+                        .foregroundStyle(on ? d.theme.accent.readableText : Color.primary)
+                        .background(Capsule().fill(on ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.06))))
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.1)))
+                        .opacity(d.enabled || on ? 1 : 0.6)
+                        .contentShape(Capsule())
                     }
-                    .padding(.horizontal, 11).padding(.vertical, 6)
-                    .foregroundStyle(on ? Color.white : Color.primary)
-                    .background(Capsule().fill(on ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.06))))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.1)))
-                    .opacity(d.enabled || on ? 1 : 0.6)
-                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(d.enabled ? d.name : "\(d.name), off")
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer(minLength: SK.s2)
             Button {
                 withAnimation(.easeOut(duration: 0.15)) { nav.page = .docks }
             } label: {
                 Image(systemName: "rectangle.stack").font(.system(size: 13))
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .help("Manage Docks")
@@ -602,7 +624,7 @@ struct ThemePage: View {
             }
 
             Card(title: "Running indicator") {
-                Row(title: "Style", info: "Marks apps that are open, on the screen-edge side of the icon. Its color is part of the theme.",
+                Row(title: "Style", info: "Marks apps that are open, on the screen-edge side of the icon. Its colour is part of the theme.",
                     last: true) {
                     Picker("", selection: store.dockBinding(id, \.indicatorStyle)) {
                         ForEach(IndicatorStyle.allCases) { Text($0.title).tag($0) }
@@ -781,6 +803,13 @@ struct DockPage: View {
                 set: { v in store.updateDock(id) { $0.magnifiedSize = $0.iconSize + v } })
     }
 
+    /// Icons that grow past the magnified size would leave "Magnified size" showing a value the Dock doesn't use,
+    /// so the magnified size stays a little above the icon size.
+    private func iconSizeBinding(_ id: UUID) -> Binding<Double> {
+        Binding(get: { store.dock(id).iconSize },
+                set: { v in store.updateDock(id) { $0.iconSize = v; if $0.magnifiedSize < v + 8 { $0.magnifiedSize = min(160, v + 8) } } })
+    }
+
     private let effectInfo = "Wave: icons near the pointer grow, like the macOS Dock. Zoom: only the icon under the pointer grows. Lift: icons rise without growing. None: icons stay still."
 
     var body: some View {
@@ -851,7 +880,7 @@ struct DockPage: View {
                 Row(title: "Size") {
                     SizeChips(selection: preset, choose: { p in store.updateDock(id) { $0.apply(p) } }, accent: accent)
                 }
-                SliderRow(title: "Icon size", value: store.dockBinding(id, \.iconSize), range: 28...96, format: { "\(Int($0)) pt" },
+                SliderRow(title: "Icon size", value: iconSizeBinding(id), range: 28...96, format: { "\(Int($0)) pt" },
                           info: "Shrinks automatically when the Dock doesn't fit on the screen.")
                 ToggleRow(title: "Names on hover", isOn: store.dockBinding(id, \.showLabels))
                 ToggleRow(title: "+ button in the Dock", info: "Widgets and settings are also in the menu bar icon.", last: true,
@@ -938,10 +967,15 @@ struct DockLivePreview: View {
     let dockID: UUID
     @ObservedObject var store = Store.shared
     @ObservedObject var running = RunningApps.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
 
     var body: some View {
         let d = store.dock(dockID)
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: d.effectiveHoverEffect == .none)) { tl in
+        // The pointer only sweeps while there is something to see: an effect to show, motion allowed, and the
+        // Settings window in front. A window behind others (or with Reduce Motion on) draws one still frame.
+        let paused = d.effectiveHoverEffect == .none || reduceMotion || activeState == .inactive
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { tl in
             GeometryReader { box in
                 scene(d, box: box.size, t: tl.date.timeIntervalSinceReferenceDate)
             }
@@ -1129,8 +1163,15 @@ struct GeneralPage: View {
             SetupCard()
 
             Card(title: "Startup") {
-                ToggleRow(title: "Open at login", subtitle: login.error,
-                          isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
+                Row(title: "Open at login", subtitle: login.note) {
+                    HStack(spacing: SK.s2) {
+                        if login.needsApproval {
+                            Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+                        }
+                        Toggle("", isOn: Binding(get: { login.enabled || login.needsApproval }, set: { login.set($0) }))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                }
                 ToggleRow(title: "Menu bar icon", info: "Widgets, themes, profiles and settings. Without it: right-click the Dock.",
                           isOn: Binding(get: { store.settings.showMenuBarIcon }, set: {
                               store.config.settings.showMenuBarIcon = $0
@@ -1140,11 +1181,15 @@ struct GeneralPage: View {
                     info: "Hides it completely while DockDock is running, including bouncing icons. Restore brings it back now.",
                     last: true) {
                     HStack(spacing: SK.s2) {
+                        // Only while there is something to put back: with nothing saved, restoring would reset the
+                        // macOS Dock's own preferences to the defaults.
                         Button("Restore") {
                             store.config.settings.replaceSystemDock = false
                             SystemDock.restore()
                         }
                         .controlSize(.small)
+                        .disabled(!SystemDock.canRestore(replacing: store.settings.replaceSystemDock, saved: store.config.savedSystemDock))
+                        .help("Bring the macOS Dock back now")
                         Toggle("", isOn: Binding(
                             get: { store.settings.replaceSystemDock },
                             set: { on in
@@ -1223,18 +1268,19 @@ struct ShortcutsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SK.s5) {
             Card(title: "Keyboard") {
+                let on = store.settings.hotkeysEnabled
                 ToggleRow(title: "Global shortcuts", isOn: Binding(get: { store.settings.hotkeysEnabled }, set: {
                     store.config.settings.hotkeysEnabled = $0
                     AppDelegate.shared.registerHotkeys()
                 }))
-                Row(title: "Show / hide all Docks") { KeyCaps(keys: ["⌃", "⌥", "⌘", "D"]) }
+                Row(title: "Show / hide all Docks") { KeyCaps(keys: ["⌃", "⌥", "⌘", "D"]).opacity(on ? 1 : 0.4) }
                 Row(title: "Edit Docks on screen",
                     info: "Items wiggle: drag to reorder, × removes, click to rename or tint. Esc finishes.") {
-                    KeyCaps(keys: ["⌃", "⌥", "⌘", "E"])
+                    KeyCaps(keys: ["⌃", "⌥", "⌘", "E"]).opacity(on ? 1 : 0.4)
                 }
                 Row(title: "Switch to Profile 1–9",
                     info: "In the Dock under the pointer, otherwise the first Dock that can switch Profile.") {
-                    KeyCaps(keys: ["⌃", "⌥", "⌘", "1…9"])
+                    KeyCaps(keys: ["⌃", "⌥", "⌘", "1…9"]).opacity(on ? 1 : 0.4)
                 }
                 Row(title: "Keyboard access",
                     info: "Puts the keyboard on the Dock under the pointer, like ⌃Fn A on the macOS Dock. ← → move (↑ ↓ on a side Dock), Return or Space opens, ↑ opens the menu (↓ on a top Dock), type a name to jump to it, Esc leaves.",
@@ -1244,13 +1290,16 @@ struct ShortcutsPage: View {
                             ShortcutRecorder(shortcut: Binding(get: { store.settings.keyboardShortcut }, set: {
                                 store.config.settings.keyboardShortcut = $0
                             }))
-                            .help("Click to record another shortcut. Needs ⌃, ⌥ or ⌘.")
+                            .help("Click to record another shortcut. Needs ⌃ or ⌥.")
                         }
                         Toggle("", isOn: Binding(get: { store.settings.keyboardAccess }, set: {
                             store.config.settings.keyboardAccess = $0
                             AppDelegate.shared.registerHotkeys()
                         })).labelsHidden().toggleStyle(.switch)
+                            .disabled(!on)
                     }
+                    .opacity(on ? 1 : 0.5)
+                    .disabled(!on)
                 }
             }
 
@@ -1288,6 +1337,27 @@ struct KeyCaps: View {
                     .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.15)))
             }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(keys.map(KeyCaps.spoken).joined(separator: " "))
+    }
+
+    /// What VoiceOver says for a key cap.
+    static func spoken(_ k: String) -> String {
+        switch k {
+        case "⌃": return "Control"
+        case "⌥": return "Option"
+        case "⇧": return "Shift"
+        case "⌘": return "Command"
+        case "←": return "Left arrow"
+        case "→": return "Right arrow"
+        case "↑": return "Up arrow"
+        case "↓": return "Down arrow"
+        case "↩": return "Return"
+        case "⇥": return "Tab"
+        case "⌫": return "Delete"
+        case "1…9": return "1 to 9"
+        default: return k
         }
     }
 }
@@ -1332,6 +1402,10 @@ struct AboutPage: View {
                             .disabled(updater.status == .checking || updater.status == .installing)
                     }
                 }
+            }
+            Card(title: "Links") {
+                Row(title: "Release notes") { Link("What’s new", destination: URL(string: "https://github.com/\(Updater.repo)/releases")!) }
+                Row(title: "Source code and issues", last: true) { Link("GitHub", destination: URL(string: "https://github.com/\(Updater.repo)")!) }
             }
             Card(title: "Data") {
                 Row(title: "Import from the macOS Dock",

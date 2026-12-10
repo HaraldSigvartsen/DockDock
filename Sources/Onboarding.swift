@@ -148,6 +148,14 @@ final class SetupModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // macOS announces a change to the Accessibility list (someone ticked or unticked DockDock in System Settings), so
+        // the row turns green while Settings is still on screen next to System Settings. The change lands a moment later.
+        if !AppDelegate.isToolRun {
+            DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil,
+                                                                queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated { self?.refresh() } }
+            }
+        }
         refresh()
     }
 
@@ -206,7 +214,10 @@ struct SetupCard: View {
                 .padding(.vertical, 10)
             }
         } else {
-            Card(title: "Get set up") {
+            Card(title: "Get set up", accessory: {
+                // Every row is on and the list was opened with Details: Hide puts it back to the one line.
+                if done { Button("Hide") { model.expanded = false }.controlSize(.small) }
+            }) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                     SetupRowView(row: r, last: i == rows.count - 1) { model.perform($0) }
                 }

@@ -150,6 +150,9 @@ enum SystemDock {
         d.restartDock()
     }
 
+    /// The Restore button is live only while DockDock has hidden the macOS Dock (or still holds its saved values).
+    static func canRestore(replacing: Bool, saved: SavedSystemDock?) -> Bool { replacing || saved != nil }
+
     // MARK: App entry points
 
     static func hide() {

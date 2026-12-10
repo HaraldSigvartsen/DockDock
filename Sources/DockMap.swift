@@ -90,7 +90,7 @@ struct DMDrag: Equatable {
 }
 
 /// Where a dragged dock would land.
-private struct DMTarget: Equatable {
+struct DMTarget: Equatable {
     var screen: Int
     var edge: DockEdge
     var align: DockAlign
@@ -102,7 +102,7 @@ private struct DMTarget: Equatable {
 }
 
 /// A dock's real bar size in points (length along its edge, thickness across it).
-private struct DMMetrics {
+struct DMMetrics {
     var length: CGFloat
     var thickness: CGFloat
 }
@@ -119,7 +119,7 @@ private func dmClamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { mi
 
 // MARK: - Layout
 
-private struct DMLayout {
+struct DMLayout {
     struct Screen {
         let screen: NSScreen
         let index: Int
@@ -622,6 +622,8 @@ private struct DMBar: View {
         .lineLimit(1)
         .padding(.horizontal, 6).padding(.vertical, 1.5)
         .background(Capsule().fill(selected ? AnyShapeStyle(dock.theme.accent.color) : AnyShapeStyle(Color.black.opacity(0.4))))
+        // Long names are cut so neighbouring tags don't pile on top of each other.
+        .frame(maxWidth: 104)
         .fixedSize()
     }
 }

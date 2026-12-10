@@ -288,7 +288,7 @@ struct ThemeEditSession: Identifiable {
 enum PreviewWallpaper: String, CaseIterable, Identifiable {
     case light, dark, colorful
     var id: String { rawValue }
-    var title: String { self == .colorful ? "Colorful" : rawValue.capitalized }
+    var title: String { self == .colorful ? "Colourful" : rawValue.capitalized }
 
     @ViewBuilder var view: some View {
         switch self {
@@ -478,12 +478,12 @@ struct ThemeEditorView: View {
                     }.labelsHidden().frame(width: 180)
                 }
                 if kind != .transparent {
-                    Row(title: kind == .gradient ? "Color 1" : (kind == .solid ? "Color" : "Tint"), last: kind == .solid) {
+                    Row(title: kind == .gradient ? "Colour 1" : (kind == .solid ? "Colour" : "Tint"), last: kind == .solid) {
                         ColorField(value: $model.draft.color1)
                     }
                 }
                 if kind == .gradient {
-                    Row(title: "Color 2", last: true) { ColorField(value: $model.draft.color2) }
+                    Row(title: "Colour 2", last: true) { ColorField(value: $model.draft.color2) }
                 }
                 if kind == .liquidGlass || kind == .glass {
                     SliderRow(title: "Tint strength", value: $model.draft.color1.a, range: 0...1, step: 0.01,
@@ -505,7 +505,7 @@ struct ThemeEditorView: View {
                     Toggle("", isOn: $model.draft.showBorder).labelsHidden().toggleStyle(.switch)
                 }
                 if draft.showBorder {
-                    Row(title: "Color") { ColorField(value: $model.draft.borderColor) }
+                    Row(title: "Colour") { ColorField(value: $model.draft.borderColor) }
                     SliderRow(title: "Width", value: $model.draft.borderWidth, range: ThemeLibrary.borderWidth, step: 0.5,
                               format: { String(format: "%.1f pt", $0) }, last: true)
                 }
@@ -520,7 +520,7 @@ struct ThemeEditorView: View {
                 Row(title: "Under the bar", subtitle: "A soft shadow beneath the Dock") {
                     Toggle("", isOn: $model.draft.shadow).labelsHidden().toggleStyle(.switch)
                 }
-                Row(title: "Under icons", subtitle: draft.iconShadowStyle == .glow ? "Glows in the accent color" : nil, last: true) {
+                Row(title: "Under icons", subtitle: draft.iconShadowStyle == .glow ? "Glows in the accent colour" : nil, last: true) {
                     Picker("", selection: $model.draft.iconShadowStyle) {
                         ForEach(IconShadowStyle.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 250)
@@ -553,19 +553,19 @@ struct ThemeEditorView: View {
             }
 
             Card(title: "Running Indicator") {
-                Row(title: "Automatic color", subtitle: "Follows the light or dark text color", last: draft.autoIndicator) {
+                Row(title: "Automatic colour", subtitle: "Follows the light or dark text colour", last: draft.autoIndicator) {
                     Toggle("", isOn: $model.draft.autoIndicator).labelsHidden().toggleStyle(.switch)
                 }
                 if !draft.autoIndicator {
-                    Row(title: "Color", last: true) { ColorField(value: $model.draft.indicatorColor) }
+                    Row(title: "Colour", last: true) { ColorField(value: $model.draft.indicatorColor) }
                 }
             }
             Text("Dot, line or none is chosen per dock on the Theme page.")
                 .font(.caption).foregroundStyle(.secondary).padding(.top, -12).padding(.leading, 4)
 
             Card(title: "Accent") {
-                Row(title: "Accent color",
-                    subtitle: "Colors selections and highlights, and the update dot in the menu bar") {
+                Row(title: "Accent colour",
+                    subtitle: "Colours selections and highlights, and the update dot in the menu bar") {
                     ColorField(value: $model.draft.accent, alpha: false)
                 }
                 Row(title: "Background behind widgets", last: true) {

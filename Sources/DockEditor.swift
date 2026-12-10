@@ -62,7 +62,14 @@ final class DEModel: ObservableObject {
     @Published var dragging: DEDrag?
     @Published var insertion: DEInsertion?
     @Published var trashHot = false
-    @Published var category: String = DEModel.categories.contains("Time & Calendar") ? "Time & Calendar" : (DEModel.categories.first ?? "Mac")
+    /// The tab of "Add to Dock" on the Content page; comes back as it was left (not in tool runs).
+    @Published var category: String = DEModel.savedCategory ?? WidgetStrip.suggestedTab {
+        didSet { if !AppDelegate.isToolRun, category != oldValue { UserDefaults.standard.set(category, forKey: DEModel.categoryKey) } }
+    }
+    private static let categoryKey = "contentWidgetTab"
+    private static var savedCategory: String? {
+        AppDelegate.isToolRun ? nil : UserDefaults.standard.string(forKey: categoryKey)
+    }
     private(set) var dockID: UUID?
     /// The settings window, so Delete only acts there.
     weak var window: NSWindow?
@@ -936,7 +943,7 @@ struct DETintPicker: View {
                                                set: { deSetConfig(itemID, "tint", deHex($0)) }),
                         supportsOpacity: false)
                 .labelsHidden()
-                .help("Custom color")
+                .help("Custom colour")
         }
     }
 

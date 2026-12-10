@@ -21,6 +21,75 @@ enum SK {
     static let sliderValue: CGFloat = 52
 }
 
+// MARK: - Contrast
+
+extension RGBA {
+    /// WCAG relative luminance (0 black ... 1 white).
+    var luminance: Double {
+        func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    /// WCAG contrast ratio against another luminance (1 ... 21).
+    func contrast(withLuminance other: Double) -> Double {
+        let a = luminance, b = other
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// Text on a fill of this colour: white (as on the system accent), or black when white would be hard to read.
+    var readableText: Color { contrast(withLuminance: 1) >= 3 ? .white : .black }
+
+    /// The colour Settings tints its controls with: the dock's accent, unless that is too faint on the window
+    /// (a light grey accent on white, a dark one on a dark window), when the system accent takes over.
+    func settingsTint(dark: Bool) -> Color {
+        contrast(withLuminance: dark ? 0.02 : 1) >= 3 ? color : .accentColor
+    }
+}
+
+// MARK: - Flow
+
+/// Lays its children out left to right and wraps to a new row when the next one doesn't fit (chips, tags), so a long
+/// list of them never squeezes each one narrower.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = SK.s2
+    var rowSpacing: CGFloat = SK.s2
+
+    /// The frames of the children for a given width, and the size they fill.
+    static func arrange(sizes: [CGSize], width: CGFloat, spacing: CGFloat, rowSpacing: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for s in sizes {
+            if x > 0, x + s.width > width { x = 0; y += rowH + rowSpacing; rowH = 0 }
+            frames.append(CGRect(x: x, y: y, width: s.width, height: s.height))
+            x += s.width + spacing
+            maxX = max(maxX, x - spacing)
+            rowH = max(rowH, s.height)
+        }
+        return (frames, CGSize(width: maxX, height: sizes.isEmpty ? 0 : y + rowH))
+    }
+
+    private func sizes(_ subviews: Subviews, width: CGFloat) -> [CGSize] {
+        subviews.map { v in
+            let s = v.sizeThatFits(.unspecified)
+            return CGSize(width: min(s.width, width), height: s.height)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? .infinity
+        return Self.arrange(sizes: sizes(subviews, width: w), width: w, spacing: spacing, rowSpacing: rowSpacing).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sz = sizes(subviews, width: bounds.width)
+        let a = Self.arrange(sizes: sz, width: bounds.width, spacing: spacing, rowSpacing: rowSpacing)
+        for (v, f) in zip(subviews, a.frames) {
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: f.width, height: f.height))
+        }
+    }
+}
+
 // MARK: - Card
 
 /// A group of rows under one small label. `accessory` sits at the right of the label (a button, a count).

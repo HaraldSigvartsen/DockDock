@@ -39,7 +39,7 @@ struct ItemColorSliders: View {
                     .frame(width: 40, alignment: .trailing)
             }
             if sat.wrappedValue != 1 || bri.wrappedValue != 0 {
-                Button("Reset Colors") {
+                Button("Reset Colours") {
                     deSetConfig(itemID, "saturation", nil)
                     deSetConfig(itemID, "brightness", nil)
                 }
