@@ -15,7 +15,7 @@ enum SettingsCatalog {
                   "showAnimation", "showAnimationSpeed"],
         .theme: ["theme", "indicatorStyle", "customThemes"],
         .general: ["clickActiveToHide", "dragOutToRemove", "showProfileSwitcher", "scrollToSwitchProfile",
-                   "replaceSystemDock", "showMenuBarIcon", "showBadges", "peekOnBadge", "windowPreviews",
+                   "replaceSystemDock", "showMenuBarIcon", "showBadges", "peekOnBadge", "showDocksInFullScreen", "windowPreviews",
                    "windowPreviewDelay", "appMenu"],
         .shortcuts: ["hotkeysEnabled", "keyboardAccess", "keyboardShortcut"],
         .about: [],

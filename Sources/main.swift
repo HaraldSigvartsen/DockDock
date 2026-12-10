@@ -19,7 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Snapshot and self-test runs: no single-instance check and no macOS Dock changes.
     static var isToolRun: Bool {
-        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" || $0 == "--updater-notify-test" } || SelfTest.isRequested
+        CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" || $0 == "--updater-notify-test"
+            || $0 == "--fullscreen-report" } || SelfTest.isRequested
     }
 
     /// Controllers in the order the docks are listed in settings.
@@ -28,6 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // `DockDock --fullscreen-report`: what the full-screen detection sees, as text (no docks, nothing changes).
+        if CommandLine.arguments.contains("--fullscreen-report") {
+            print(FullScreenWatch.report())
+            fflush(stdout)
+            exit(0)
+        }
         if CommandLine.arguments.contains("--updater-notify-test") { Updater.notifyTest(); return }
         if let i = CommandLine.arguments.firstIndex(of: "--updater-dry-run"), i + 1 < CommandLine.arguments.count {
             Updater.dryRun(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
@@ -376,6 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         replace.state = store.settings.replaceSystemDock ? .on : .off
         menu.addItem(replace)
 
+        let diag = NSMenuItem(title: "Full-Screen Diagnostics", action: nil, keyEquivalent: "")
+        let diagMenu = NSMenu()
+        let copyNow = NSMenuItem(title: "Copy Report", action: #selector(copyFullScreenReport), keyEquivalent: "")
+        copyNow.target = self
+        let copyLater = NSMenuItem(title: "Copy Report in 10 Seconds (go to the full-screen app first)", action: #selector(copyFullScreenReportLater), keyEquivalent: "")
+        copyLater.target = self
+        diagMenu.addItem(copyNow)
+        diagMenu.addItem(copyLater)
+        diag.submenu = diagMenu
+        menu.addItem(diag)
+
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
@@ -469,6 +487,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func checkForUpdatesAction() { Task { await Updater.shared.check(userInitiated: true) } }
 
     @objc private func openSettingsAction() { openSettings() }
+    @MainActor @objc private func copyFullScreenReport() { FullScreenWatch.copyReport() }
+
+    @MainActor @objc private func copyFullScreenReportLater() { FullScreenWatch.copyReport(after: 10) }
+
     @objc private func toggleReplace() {
         let on = !Store.shared.settings.replaceSystemDock
         Store.shared.config.settings.replaceSystemDock = on

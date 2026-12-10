@@ -306,7 +306,7 @@ final class DockController: NSObject {
                                                 object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.wake()
-            guard !self.offScreen else { return }
+            guard !self.offScreen, !self.isHiddenForFullScreen else { return }
             self.panel.orderFrontRegardless()
         }))
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
@@ -328,12 +328,14 @@ final class DockController: NSObject {
         state.$visible.sink { [weak self] v in if let self { DockPresence.set(self.dockID, visible: v) } }.store(in: &cancellables)
         JiggleMode.shared.objectWillChange.sink { [weak self] _ in self?.wake() }.store(in: &cancellables)
         observers.append((nc, nc.addObserver(forName: FullScreenWatch.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.applyFullScreenPresence()
             self?.wake()
         }))
 
         relayout()
         state.visible = dock.effectiveVisibility.startsVisible
         if !offScreen { panel.orderFrontRegardless() }
+        applyFullScreenPresence()
         state.beginMove = { [weak self] in self?.beginMove() }
         state.updateMove = { [weak self] in self?.updateMove() }
         state.endMove = { [weak self] in self?.endMove() }
@@ -393,6 +395,7 @@ final class DockController: NSObject {
             offScreen = false
             state.visible = d.effectiveVisibility.startsVisible
             panel.orderFrontRegardless()
+            orderedOutForFullScreen = false
         }
         currentScreen = screen
         let frame = screen.frame, vf = screen.visibleFrame
@@ -665,6 +668,16 @@ final class DockController: NSObject {
 
     /// Starts the frame loop again (or keeps it going) after something that can make the dock move.
     func wake() {
+        // The pointer, the keyboard mode or a hotkey may have changed whether this dock belongs on a full-screen display;
+        // look once the change has landed (this runs before it for published properties).
+        if orderedOutForFullScreen || FullScreenWatch.shared.covers(currentScreen) {
+            DispatchQueue.main.async { [weak self] in self?.applyFullScreenPresence() }
+        }
+        if orderedOutForFullScreen { return }
+        resumeLoop()
+    }
+
+    private func resumeLoop() {
         quietSince = nil
         guard let link = displayLink else { return }
         if link.isPaused || slowed {
@@ -693,6 +706,9 @@ final class DockController: NSObject {
         lastFrame = now
         // Hidden because its display is gone: relayout wakes the loop when the display comes back.
         guard !offScreen else { link.isPaused = true; return }
+        // Out of a full-screen display altogether (see `applyFullScreenPresence`): nothing to animate until it ends.
+        applyFullScreenPresence()
+        if orderedOutForFullScreen { link.isPaused = true; return }
         // A right-click menu is open: keep the dock as it is, visible and magnified, until the menu closes.
         if state.menuOpen { link.isPaused = true; return }
 
@@ -729,7 +745,10 @@ final class DockController: NSObject {
 
         // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
         // pointer is pushed against the edge; a floating dock stays hidden.
-        let fullScreen = FullScreenWatch.shared.covers(currentScreen)
+        // (Only with 'Show docks in full screen' on, or after an explicit request, does a dock get this far on such a
+        // display; the pointer-at-the-edge reveal is the former's.)
+        let onFullScreenDisplay = FullScreenWatch.shared.covers(currentScreen)
+        let fullScreen = onFullScreenDisplay && !fullScreenReveal
         func autoHideWant(forced: Bool) -> Bool {
             if forced || Date() < peekUntil { return true }
             if state.visible { return active || busy }
@@ -747,6 +766,8 @@ final class DockController: NSObject {
         }
         if d.effectiveVisibility != .intellihide { coverDebounce.reset() }
         if fullScreen && d.edge == .floating && !hotkeyOverride { want = false }
+        // Asked for with the hotkey while an app is in full screen: stays until asked again or full screen ends.
+        if onFullScreenDisplay && fullScreenReveal { want = true }
         if busy && state.visible { want = true }
         // Editing on screen brings out every dock, auto-hidden or hidden with the hotkey.
         if jiggling || keyboard { want = true }
@@ -815,6 +836,48 @@ final class DockController: NSObject {
         } else { quietSince = now }
     }
 
+    // MARK: Full screen
+
+    /// The hotkey asked for the dock over a full-screen app; lasts until asked again or the full screen ends.
+    private var fullScreenReveal = false
+    /// The panel is taken off screen because its display shows a full-screen app.
+    private var orderedOutForFullScreen = false
+
+    var screenForReport: NSScreen? { currentScreen }
+
+    /// The dock has no business on this display right now: an app is in full screen (and the dock isn't set to
+    /// show there, or asked for with the hotkey or keyboard mode, or being edited on screen).
+    var isHiddenForFullScreen: Bool {
+        !offScreen && FullScreenWatch.shared.covers(currentScreen) && !settings.showDocksInFullScreen
+            && !fullScreenReveal && state.keyboardID == nil && !JiggleMode.shared.active
+    }
+
+    /// Keeps the panel out of a full-screen display. The panel joins every Space, so it is part of a full-screen Space
+    /// too (measured: a panel with these flags is listed on screen over a full-screen app), and what hides the bar is
+    /// only the SwiftUI state, the edge hint capsule and any menu or popover stay drawable. So the panel itself goes
+    /// off screen, whatever else is wrong with the detection, and comes back when the display leaves full screen.
+    func applyFullScreenPresence() {
+        if !FullScreenWatch.shared.covers(currentScreen) { fullScreenReveal = false }
+        guard !offScreen else { return }
+        if isHiddenForFullScreen {
+            guard !orderedOutForFullScreen else { return }
+            orderedOutForFullScreen = true
+            // What hangs off the dock goes with it.
+            MainActor.assumeIsolated {
+                StackFan.shared.hide()
+                WindowPreview.hide()
+            }
+            state.openPopover = nil
+            state.hovering = false
+            state.visible = false
+            panel.orderOut(nil)
+        } else if orderedOutForFullScreen {
+            orderedOutForFullScreen = false
+            panel.orderFrontRegardless()
+            resumeLoop()
+        }
+    }
+
     // MARK: Actions
 
     /// An app got a new badge: bounce its icon and briefly reveal the dock.
@@ -840,6 +903,15 @@ final class DockController: NSObject {
     }
 
     func toggleVisibility() {
+        // On a display with a full-screen app the dock is out of the Space; the hotkey is an explicit request to bring
+        // it over the app (and, the next time, to put it away again).
+        if FullScreenWatch.shared.covers(currentScreen), !settings.showDocksInFullScreen {
+            fullScreenReveal.toggle()
+            pendingSince = Date.distantPast
+            applyFullScreenPresence()
+            wake()
+            return
+        }
         hotkeyOverride.toggle()
         pendingSince = Date.distantPast
     }

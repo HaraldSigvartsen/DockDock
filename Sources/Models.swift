@@ -552,6 +552,9 @@ struct DockSettings: Codable, Equatable {
     var replaceSystemDock: Bool = false
     var showBadges: Bool = true
     var peekOnBadge: Bool = true
+    /// Off (default): a display showing a full-screen app has no dock at all, like the macOS Dock stays out of a
+    /// game. On: the dock hides but slides in when the pointer rests against its screen edge.
+    var showDocksInFullScreen: Bool = false
     var showMenuBarIcon: Bool = true
     /// Which items a right-click on an app shows (order is fixed by `AppMenuItem.allCases`).
     var appMenu: [AppMenuItem] = AppMenuItem.defaults
@@ -580,6 +583,7 @@ struct DockSettings: Codable, Equatable {
         keyboardAccess = v(.keyboardAccess, d.keyboardAccess); keyboardShortcut = v(.keyboardShortcut, d.keyboardShortcut)
         replaceSystemDock = v(.replaceSystemDock, d.replaceSystemDock)
         showBadges = v(.showBadges, d.showBadges); peekOnBadge = v(.peekOnBadge, d.peekOnBadge)
+        showDocksInFullScreen = v(.showDocksInFullScreen, d.showDocksInFullScreen)
         showMenuBarIcon = v(.showMenuBarIcon, d.showMenuBarIcon)
         appMenu = v(.appMenu, d.appMenu)
         windowPreviews = v(.windowPreviews, d.windowPreviews)

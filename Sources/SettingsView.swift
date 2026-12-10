@@ -1161,7 +1161,10 @@ struct GeneralPage: View {
                           isOn: store.binding(\.dragOutToRemove))
                 ToggleRow(title: "Profile switcher on hover", info: "Only on Docks that can switch Profile (Content page).",
                           isOn: store.binding(\.showProfileSwitcher))
-                ToggleRow(title: "Swipe sideways to switch Profile", last: true, isOn: store.binding(\.scrollToSwitchProfile))
+                ToggleRow(title: "Swipe sideways to switch Profile", isOn: store.binding(\.scrollToSwitchProfile))
+                ToggleRow(title: "Show Docks in full screen",
+                          info: "Off: a display with a full-screen app has no Dock. On: the Dock slides in when the pointer rests at its edge.",
+                          last: true, isOn: store.binding(\.showDocksInFullScreen))
             }
 
             Card(title: "Notifications & previews") {
