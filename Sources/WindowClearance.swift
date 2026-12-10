@@ -64,8 +64,10 @@ struct ClearanceDecision: Equatable {
 enum WindowClearanceMath {
     /// Space between a window and the resting dock bar.
     static let gap: CGFloat = 6
-    /// A window edge this close to the usable screen edge counts as filled or snapped to it.
-    static let tolerance: CGFloat = 6
+    /// A window edge this close to the usable screen edge counts as filled or snapped to it. A little generous:
+    /// with the macOS Dock shrunk to a sliver (SystemDock.swift) the usable edge can sit a few points in while
+    /// Mission Control shows it, and apps round their snapped frames.
+    static let tolerance: CGFloat = 12
     /// A snapped window isn't trimmed below this length (it is moved instead); and a screen with less room than
     /// this above the dock is left alone.
     static let minLength: CGFloat = 160

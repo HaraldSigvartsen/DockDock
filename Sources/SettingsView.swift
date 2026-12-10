@@ -717,7 +717,7 @@ struct ThemePage: View {
 
 // MARK: - Layout page
 
-/// Visibility card: windows that fill or snap to the Dock's edge stop just before it (needs Accessibility).
+/// Visibility card: windows are kept out of the Dock's strip (needs Accessibility).
 struct KeepWindowsClearRow: View {
     let dockID: UUID
     let edge: DockEdge
@@ -729,7 +729,7 @@ struct KeepWindowsClearRow: View {
         let place = edge == .bottom ? "above" : (edge == .top ? "below" : "beside")
         Row(title: "Keep windows \(place) the Dock",
             subtitle: on && !access.trusted ? "Needs Accessibility access" : nil,
-            info: "Windows that fill the screen or snap to its edge stop just before the Dock, like with the macOS Dock.",
+            info: "No window rests behind the Dock: maximised and snapped windows stop just before it, others are slid out of its way when you let go.",
             last: true) {
             HStack(spacing: 8) {
                 if on && !access.trusted {
