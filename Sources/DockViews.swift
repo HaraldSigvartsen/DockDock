@@ -542,14 +542,17 @@ struct AppTile: View {
 
     private func open() { AppActions.openFromDock(path: path, app: app, state: state, settings: settings) }
 
-    /// Like the macOS Dock: ⌘-click shows the app in Finder, ⌥-click switches to it and hides the app you were in.
+    /// Like the macOS Dock: ⌘-click shows the app in Finder, ⌥-click switches to it and hides the app you were in,
+    /// ⌘⌥-click hides all the others (the keys are read by `DockClick`; Settings → General can turn this off).
     private func click() {
-        let mods = NSEvent.modifierFlags
-        if mods.contains(.command) {
+        switch DockClick.kind(NSEvent.modifierFlags, enabled: settings.global.modifierClicks) {
+        case .revealInFinder:
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-        } else if mods.contains(.option) {
+        case .hidePrevious:
             AppActions.openFromDock(path: path, app: app, state: state, settings: settings, hidingFront: true)
-        } else {
+        case .hideOthers:
+            if let app { AppActions.hideOthers(app) } else { open(); AppActions.hideOthersAfterLaunch(path: path) }
+        case .normal:
             open()
         }
     }
