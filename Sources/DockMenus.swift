@@ -11,6 +11,10 @@ enum DockMenuPlacement {
     /// Gap between the item and the menu.
     static let gap: CGFloat = 6
 
+    /// Set by `--menu-probe` (MenuProbe.swift): told about each menu just before it opens.
+    static var settleEnabled = true
+    static var probeHook: ((NSMenu, NSPoint, NSRect) -> Void)?
+
     /// The menu's top-left corner in screen coordinates, kept inside `bounds`.
     static func origin(anchor: NSRect, size: NSSize, edge: DockEdge, bounds: NSRect?) -> NSPoint {
         var x: CGFloat, top: CGFloat
@@ -31,6 +35,7 @@ enum DockMenuPlacement {
     /// size estimate behind `origin` was off, so the gap to the icon is `gap` whatever the menu's real height is.
     /// Logged in category "menu" so a wrong placement shows up in `log show`.
     static func settle(anchor: NSRect, edge: DockEdge, bounds: NSRect?, requested: NSPoint, estimated: NSSize) {
+        guard settleEnabled else { return }
         var tries = 0
         let timer = Timer(timeInterval: 0.015, repeats: true) { t in
             tries += 1

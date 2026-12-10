@@ -1035,6 +1035,7 @@ final class DockController: NSObject {
         }
         DockMenuPlacement.settle(anchor: anchor, edge: dock.edge, bounds: bounds, requested: origin,
                                  estimated: DockMenuPlacement.visibleSize(menu))
+        DockMenuPlacement.probeHook?(menu, origin, anchor)
         menu.popUp(positioning: nil, at: origin, in: nil)
         state.menuOpen = false
         return true

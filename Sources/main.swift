@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Snapshot and self-test runs: no single-instance check and no macOS Dock changes.
     static var isToolRun: Bool {
         CommandLine.arguments.contains { $0.hasPrefix("--snapshot") || $0 == "--updater-dry-run" || $0 == "--updater-notify-test"
-            || $0 == "--fullscreen-report" } || SelfTest.isRequested
+            || $0 == "--fullscreen-report" || $0 == "--menu-probe" } || SelfTest.isRequested
     }
 
     /// Controllers in the order the docks are listed in settings.
@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if SelfTest.isRequested { SelfTest.run(self); return }
         if ReadmeArt.isRequested { ReadmeArt.run(self); return }
+        if MenuProbe.isRequested { MenuProbe.run(self); return }
         // Never in snapshot runs either: tests must not move real windows.
         if !AppDelegate.isToolRun { WindowClearance.shared.start() }
         updateStatusItem()
