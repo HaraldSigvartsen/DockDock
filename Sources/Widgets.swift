@@ -1155,6 +1155,8 @@ final class ClipboardModel: ObservableObject {
     private var lastChange = NSPasteboard.general.changeCount
     private var timer: Timer?
     private var users = 0
+    /// Longest text kept in the history (about 100 pages); bigger copies are left to the pasteboard alone.
+    static let maxItemBytes = 200_000
 
     private init() {}
 
@@ -1186,7 +1188,8 @@ final class ClipboardModel: ObservableObject {
         let types = pb.types ?? []
         if types.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) ||
            types.contains(NSPasteboard.PasteboardType("org.nspasteboard.TransientType")) { return }
-        guard let s = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return }
+        guard let s = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty,
+              s.utf8.count <= Self.maxItemBytes else { return }   // 25 copies of a huge log must not eat the Mac's memory
         items.removeAll { $0 == s }
         items.insert(s, at: 0)
         if items.count > 25 { items.removeLast(items.count - 25) }

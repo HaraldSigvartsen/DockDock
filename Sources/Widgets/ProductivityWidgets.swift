@@ -363,8 +363,10 @@ struct RemindersWidgetPopover: View {
         } else {
             let now = Date()
             let showList = ctx.interactive ? m.listCount > 1 : true
+            // The list is a plain stack, so a few thousand reminders would make the popover crawl: it shows the first 200
+            // (soonest due first); the count in the header and on the tile still covers all of them.
             ProductivityList(count: items.count, maxRows: 6, height: 300) {
-                ForEach(items) { item in
+                ForEach(Array(items.prefix(200))) { item in
                     row(item, now: now, showList: showList)
                 }
             }
