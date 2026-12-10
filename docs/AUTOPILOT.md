@@ -37,3 +37,22 @@ is the rulebook every agent and every scheduled run follows. Read it fully befor
 
 The feature works in the self-test, the README row/CHANGELOG line exists, and where it's visible (menus, previews,
 animations) the agent says plainly that it couldn't be verified by eye, so Harald knows what to look at.
+
+## Looking at Settings and the widget gallery
+
+`ImageRenderer` cannot draw AppKit controls (switches, pickers, sliders, text fields): it paints a grey, washed-out page
+with red "prohibited" glyphs over every control. Do not judge design from such a render. The snapshot tools therefore
+put the view in a real window, bring it on screen and capture that window with `screencapture -l` (no mouse or
+keyboard events are synthesised; the window is on screen for about three seconds):
+
+```
+D=$(mktemp -d)
+DOCKDOCK_SUPPORT_DIR=$D build/DockDock.app/Contents/MacOS/DockDock --snapshot-settings out.png <docks|content|layout|theme|general|shortcuts|about> [dock index] [--dark] [--size 900x2200]
+DOCKDOCK_SUPPORT_DIR=$D build/DockDock.app/Contents/MacOS/DockDock --snapshot-gallery out.png [all|added|new|<category>] [--dark] [--select <kind>] [--query <text>] [--size 1000x680]
+```
+
+`--size` with a tall height shows a whole page without scrolling. Look at the PNG with the Read tool. If the Mac's
+screen is locked (the front app is `loginwindow`), the app can't become active: buttons and text are still right, but
+switches, the sidebar and the title buttons are drawn as for an inactive window (grey). Re-run with the screen unlocked
+for the final look. If `screencapture` itself is refused, the tool falls back to drawing the window's own contents.
+`--snapshot-settings … themeeditor` is unchanged (it draws a borderless window with `cacheDisplay`).

@@ -660,12 +660,10 @@ private struct GalleryPopoverPreview: View {
 
 extension AppDelegate {
     /// `--snapshot-gallery out.png [all|added|new|<category>] [--dark] [--select <kind>] [--query <text>] [--dock <n>]
-    /// [--size WxH]` draws the gallery window (without its title bar) into a PNG, for checking layout. Menus and text
-    /// fields can't be drawn into an image, so those are plain stand-ins there.
+    /// [--size WxH]` shows the gallery in a real window and captures it (see `WindowShot`), so controls look as on screen.
     @MainActor func snapshotGallery(to path: String) {
         let args = CommandLine.arguments
         func option(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
-        OffscreenRender.active = true
         let dark = args.contains("--dark")
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let model = WidgetGalleryModel.shared
@@ -682,16 +680,9 @@ extension AppDelegate {
         model.fixSelection()
         if let k = option("--select").flatMap(WidgetKind.init(rawValue:)) { model.selected = k }
         let size = option("--size").map { $0.split(separator: "x").compactMap { Double($0) } } ?? []
-        let view = WidgetGalleryView(model: model)
-            .frame(width: size.count == 2 ? size[0] : 900, height: size.count == 2 ? size[1] : 640)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .environment(\.colorScheme, dark ? .dark : .light)
-        let r = ImageRenderer(content: view)
-        r.scale = 2
-        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: path))
-        }
+        WindowShot.capture(WidgetGalleryView(model: model).appLocaleEnvironment(),
+                           size: CGSize(width: size.count == 2 ? size[0] : 900, height: size.count == 2 ? size[1] : 640),
+                           dark: dark, to: path)
         NSApp.terminate(nil)
     }
 }

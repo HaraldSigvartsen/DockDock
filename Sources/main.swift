@@ -207,13 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
             return
         }
-        let view = SettingsView(snapshot: true).background(Color(nsColor: .windowBackgroundColor))
-        let r = ImageRenderer(content: view)
-        r.scale = 1.5
-        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: path))
-        }
+        let size = args.firstIndex(of: "--size").map { args[$0 + 1].split(separator: "x").compactMap { Double($0) } } ?? []
+        WindowShot.capture(SettingsView(height: size.count == 2 ? size[1] : 640).appLocaleEnvironment(),
+                           size: CGSize(width: 900, height: size.count == 2 ? size[1] : 640), dark: args.contains("--dark"), to: path)
         NSApp.terminate(nil)
     }
 

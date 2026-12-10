@@ -113,7 +113,8 @@ private extension Store {
 // MARK: - Shell
 
 struct SettingsView: View {
-    var snapshot = false
+    /// The window's height; snapshot runs pass a taller one so a whole page shows without scrolling.
+    var height: CGFloat = 640
     @ObservedObject var nav = SettingsNav.shared
     @ObservedObject var store = Store.shared
 
@@ -136,13 +137,9 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
             Divider()
-            if snapshot {
-                content.frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView { content }.id(nav.page)
-            }
+            ScrollView { content }.id(nav.page)
         }
-        .frame(width: 900, height: snapshot ? 2400 : 640)
+        .frame(width: 900, height: height)
         .tint(store.dock(nav.dock).theme.accent.color)
         .appLocaleEnvironment()
     }
