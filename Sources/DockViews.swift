@@ -623,8 +623,9 @@ struct FolderTile: View {
             .onChange(of: state.openPopover) { _, open in
                 if open == pid {
                     let l = state.folderContents[path] ?? StackListing()
-                    guard StackLogic.layout(style: item.resolvedStackStyle, count: l.total, edge: settings.edge) == .fan,
-                          let frame = anchor.screenFrame else { return }
+                    guard StackLogic.layout(style: item.resolvedStackStyle, count: l.total, edge: settings.edge) == .fan else { return }
+                    // No tile on screen to fan out of: nothing would show, and an open folder with nothing showing keeps the dock out.
+                    guard let frame = anchor.screenFrame else { state.openPopover = nil; return }
                     StackFan.shared.show(owner: pid, path: path, listing: l, anchor: frame, screen: nil,
                                          close: { if state.openPopover == pid { state.openPopover = nil } })
                 } else {

@@ -217,7 +217,7 @@ final class KeyboardAccess {
         guard let first = selectable(c).first else { return }
         controller = c
         typeAhead.reset()
-        c.state.openPopover = nil
+        c.closeTransients(.edited)
         c.state.keyboardID = c.state.entries[first].id
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == getpid() ? nil : front
@@ -318,8 +318,9 @@ final class KeyboardAccess {
             end(restoreFocus: false)
             AppActions.openFromDock(path: app.bundleURL?.path ?? "", app: app, state: st, settings: env)
         case .addButton:
+            // Same as a click on it. (It used to open a popover id nothing draws, which kept the dock out for good.)
             end(restoreFocus: false)
-            st.togglePopover("add")
+            WidgetGalleryWindow.shared.show(dock: st.dockID)
         case .pinned(let item):
             let path = item.path ?? ""
             switch item.kind {

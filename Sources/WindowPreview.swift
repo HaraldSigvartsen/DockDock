@@ -261,7 +261,7 @@ final class WindowPreviewController {
     private var shownEdge = WPEdge.bottom
     private var shownScreen: NSScreen?
 
-    private var panel: WPPanel?
+    fileprivate(set) var panel: WPPanel?
     private var model: WPModel?
     private var phase = Phase.hidden
     private var generation = 0
@@ -274,6 +274,7 @@ final class WindowPreviewController {
     private var leftSince: Date?
     private var springUntil = Date.distantPast
     private var monitors: [Any] = []
+    private var dismissal: TransientDismissal?
 
     private var thumbCache: [String: (image: CGImage, at: Date)] = [:]
     private var prefetch: (pid: pid_t, task: Task<[String: CGImage], Never>)?
@@ -340,6 +341,8 @@ final class WindowPreviewController {
         if hoverAnchor === v { hoverAnchor = nil }
         if pendingAnchor === v { cancelShow() }
         if suppressedAnchor === v { suppressedAnchor = nil }
+        // The icon it hangs from is gone (the app quit, the item was removed, its dock was deleted).
+        if shownAnchor === v { hide(spring: false) }
     }
 
     private func appTerminated(_ pid: pid_t?) {
@@ -544,24 +547,14 @@ final class WindowPreviewController {
         RunLoop.main.add(poll, forMode: .common)
         pollTimer = poll
 
-        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { _ in
-            MainActor.assumeIsolated { WindowPreviewController.shared.dismiss() }
-        }) { monitors.append(m) }
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { e in
-            guard e.keyCode == 53 else { return }   // Escape
-            MainActor.assumeIsolated { WindowPreviewController.shared.dismiss() }
-        }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { e in
-            let number = e.window?.windowNumber
-            MainActor.assumeIsolated { WindowPreviewController.shared.localClick(windowNumber: number) }
-            return e
-        }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { e in
-            guard e.keyCode == 53 else { return e }
-            MainActor.assumeIsolated { WindowPreviewController.shared.dismiss() }
-            return e
-        }) { monitors.append(m) }
+        // A click elsewhere (a click on the dock itself too) or Esc: the shared rules for transient surfaces. This panel
+        // already watches Spaces, app switches and displays itself (see `init`).
+        let d = TransientDismissal(label: "preview", dockClicks: .immediate,
+                                   isOwned: { w in MainActor.assumeIsolated { WindowPreviewController.shared.panel === w } },
+                                   watchSystem: false,
+                                   dismiss: { _ in MainActor.assumeIsolated { WindowPreviewController.shared.dismiss() } })
+        d.start()
+        dismissal = d
         // Middle-click on a thumbnail closes that window (needs Accessibility, like the close button).
         if let m = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp, handler: { e in
             guard e.buttonNumber == 2 else { return e }
@@ -604,13 +597,9 @@ final class WindowPreviewController {
 
     private func stopTracking() {
         pollTimer?.invalidate(); pollTimer = nil
+        dismissal?.stop(); dismissal = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
-    }
-
-    private func localClick(windowNumber: Int?) {
-        guard let panel, windowNumber != panel.windowNumber else { return }
-        dismiss()   // e.g. a click on the dock icon itself
     }
 
     private func poll() {

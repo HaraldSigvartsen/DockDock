@@ -102,7 +102,13 @@ final class DockState: ObservableObject {
     @Published var mag = MagState()
     @Published var hovering = false
     @Published var bounces: [String: CGFloat] = [:]
-    @Published var openPopover: String?
+    /// The popover open on this dock (`widget-<uuid>`, `folder-<uuid>`): one at a time across all docks. It closes on a
+    /// click outside, Esc, a Space or display change and so on (see Transient.swift); a dock with one open stays out.
+    @Published var openPopover: String? {
+        didSet { if openPopover != oldValue { popoverChanges &+= 1 } }
+    }
+    /// Counts every open, close and switch of `openPopover`, so a click can tell whether the icon under it reacted.
+    private(set) var popoverChanges = 0
     /// A floating dock is being dragged to a new position.
     @Published var moving = false
     var beginMove: () -> Void = {}
@@ -111,7 +117,6 @@ final class DockState: ObservableObject {
     /// What each open folder lists, filled when it is opened.
     var folderContents: [String: StackListing] = [:]
     var draggingID: UUID?
-    var popoverCount = 0
     /// A right-click menu is open: the dock holds still (no magnification changes, no labels) until it closes.
     @Published var menuOpen = false
     /// Keyboard mode (see KeyboardAccess.swift): the entry id the selection ring is on, nil while the keyboard isn't on this dock.
@@ -145,10 +150,11 @@ final class DockState: ObservableObject {
         togglePopover(pid)
     }
 
+    /// Opens the popover, or closes it when it is the one open. It does not activate DockDock: that pulled the
+    /// keyboard away from the user's app on every widget click. A popover with a text field takes the keyboard itself
+    /// once it is on screen (`DockController.focusPopoverIfTyping`).
     func togglePopover(_ id: String) {
-        if openPopover == id { openPopover = nil; return }
-        NSApp.activate(ignoringOtherApps: true)
-        openPopover = id
+        openPopover = openPopover == id ? nil : id
     }
 }
 
@@ -278,6 +284,16 @@ final class DockController: NSObject {
     private var magAmount: CGFloat = 0
     private var magX: CGFloat = 0
     private var cached: DockConfig
+    private var lastEdge: DockEdge?
+    /// Watches for what closes an open popover (a click elsewhere, Esc, a Space change …), only while one is open.
+    private lazy var popoverDismissal = TransientDismissal(
+        label: "popover", dockClicks: .afterClick(changes: { [unowned state] in state.popoverChanges }),
+        isOwned: { w in MainActor.assumeIsolated { StackFan.shared.owns(w) } },
+        dismiss: { [weak self] reason in self?.closePopover(reason) })
+    /// The app that had the keyboard before a popover took it for a text field, to hand it back afterwards.
+    private var frontBeforePopover: NSRunningApplication?
+    private var activatedForPopover = false
+    private var restoreFocusOnClose = true
 
     init(dockID: UUID) {
         self.dockID = dockID
@@ -327,6 +343,11 @@ final class DockController: NSObject {
         state.objectWillChange.sink { [weak self] _ in self?.wake() }.store(in: &cancellables)
         state.$visible.sink { [weak self] v in if let self { DockPresence.set(self.dockID, visible: v) } }.store(in: &cancellables)
         JiggleMode.shared.objectWillChange.sink { [weak self] _ in self?.wake() }.store(in: &cancellables)
+        state.$openPopover.removeDuplicates().sink { [weak self] id in self?.popoverChanged(id) }.store(in: &cancellables)
+        // A dock that goes away takes what hangs off it along (hidden by a hotkey, its display unplugged, full screen …).
+        state.$visible.removeDuplicates().dropFirst().sink { [weak self] v in
+            if !v { self?.closeTransients(.dockHidden) }
+        }.store(in: &cancellables)
         observers.append((nc, nc.addObserver(forName: FullScreenWatch.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.applyFullScreenPresence()
             self?.wake()
@@ -349,6 +370,8 @@ final class DockController: NSObject {
     /// Stops the frame loop and observers and removes the panel. Called when the dock is deleted or turned off.
     func teardown() {
         if KeyboardAccess.shared.controller === self { KeyboardAccess.shared.end(restoreFocus: false) }
+        closeTransients(.dockGone)
+        popoverDismissal.stop()
         displayLink?.invalidate()
         displayLink = nil
         DockPresence.set(dockID, visible: false)
@@ -481,6 +504,13 @@ final class DockController: NSObject {
         state.entries = entries
         if state.geo != g { state.geo = g }
         if panel.frame != newFrame { panel.setFrame(newFrame, display: true) }
+        // A popover whose tile is gone (removed, another profile) or whose dock moved to another edge has nothing to
+        // hang from any more; left set it would keep the dock out for good.
+        if let open = state.openPopover,
+           !TransientRules.popoverStillValid(open, entryIDs: entries.map(\.id)) || (lastEdge != nil && lastEdge != d.edge) {
+            closePopover(.edited)
+        }
+        lastEdge = d.edge
     }
 
     /// The most the bar gets longer while hovering anywhere along it (pointer swept across the whole bar).
@@ -731,8 +761,11 @@ final class DockController: NSObject {
         let jiggling = JiggleMode.shared.active
         // Keyboard mode keeps the dock out (even auto-hidden) and magnifies the selected item as if the pointer were on it.
         let keyboard = state.keyboardID != nil
-        let busy = state.popoverCount > 0 || state.openPopover != nil || state.draggingID != nil || state.moving
-            || WindowPreview.isVisible || jiggling || keyboard
+        // An open popover keeps the dock out but needs no frames (nothing moves): the loop may rest under it.
+        let inMotion = state.draggingID != nil || state.moving || WindowPreview.isVisible || jiggling || keyboard
+        let busy = state.openPopover != nil || inMotion
+        // Editing on screen or dragging an icon away ends a popover too (a drag session may never report the button coming up).
+        if jiggling || state.draggingID != nil, state.openPopover != nil { closePopover(.edited) }
 
         // An app in full screen on this display: like the macOS Dock, an edge dock hides and slides in when the
         // pointer is pushed against the edge; a floating dock stays hidden.
@@ -818,7 +851,7 @@ final class DockController: NSObject {
 
         // Idle stays idle: after a quiet stretch (pointer still and away from the dock, nothing pending, the wave at
         // rest) stop the frame loop. Pointer events and state changes wake it again.
-        let quiet = mouse == lastMouse && buttons == 0 && lastButtons == 0 && !active && !busy && pendingTarget == nil
+        let quiet = mouse == lastMouse && buttons == 0 && lastButtons == 0 && !active && !inMotion && pendingTarget == nil
             && magAmount == target && Date() >= peekUntil && !(edgeSince != nil && !state.visible)
         lastMouse = mouse
         lastButtons = buttons
@@ -894,6 +927,7 @@ final class DockController: NSObject {
     }
 
     func toggleVisibility() {
+        closeTransients(.dockHidden)
         // On a display with a full-screen app the dock is out of the Space; the hotkey is an explicit request to bring
         // it over the app (and, the next time, to put it away again).
         if FullScreenWatch.shared.covers(currentScreen), !settings.showDocksInFullScreen {
@@ -905,6 +939,75 @@ final class DockController: NSObject {
         }
         hotkeyOverride.toggle()
         pendingSince = Date.distantPast
+    }
+
+    // MARK: Transient surfaces (popovers, the folder fan, window previews)
+
+    /// Closes this dock's popover. The folder fan follows on its own (it shows only while its folder is open).
+    func closePopover(_ reason: TransientReason) {
+        if reason != .escape { restoreFocusOnClose = false }
+        state.openPopover = nil
+    }
+
+    /// Everything hanging off this dock: its popover (and fan) and the window preview.
+    func closeTransients(_ reason: TransientReason) {
+        let open = state.openPopover
+        closePopover(reason)
+        MainActor.assumeIsolated {
+            if let open { StackFan.shared.hide(owner: open) }
+            WindowPreview.hide()
+        }
+    }
+
+    /// `openPopover` changed: watch for dismissals while one is open, one popover at a time across docks, and give a
+    /// popover with a text field the keyboard.
+    private func popoverChanged(_ id: String?) {
+        guard let id else {
+            popoverDismissal.stop()
+            endPopoverFocus()
+            return
+        }
+        for other in AppDelegate.shared?.controllers.values.filter({ $0 !== self }) ?? [] where other.state.openPopover != nil {
+            other.closePopover(.replaced)
+        }
+        restoreFocusOnClose = true
+        popoverDismissal.start()
+        let front = NSWorkspace.shared.frontmostApplication
+        if frontBeforePopover == nil { frontBeforePopover = front?.processIdentifier == getpid() ? nil : front }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.focusPopoverIfTyping(id, attempt: 0) }
+    }
+
+    /// The window of the popover on screen (SwiftUI's popover is a child window of the dock's panel).
+    var popoverWindow: NSWindow? {
+        panel.childWindows?.first { TransientRules.isPopoverName(String(describing: type(of: $0))) }
+    }
+
+    /// Only a popover with a text field takes the keyboard (and so brings DockDock to the front); every other popover
+    /// leaves the user's app where it is. Gives the popover a moment to appear.
+    private func focusPopoverIfTyping(_ id: String, attempt: Int) {
+        guard state.openPopover == id else { return }
+        guard let window = popoverWindow else {
+            if attempt < 3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.focusPopoverIfTyping(id, attempt: attempt + 1) } }
+            return
+        }
+        guard PopoverFocus.wantsKeyboard(window) else { return }
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            activatedForPopover = true
+        }
+        window.makeKey()
+        transientLog.info("popover \(id, privacy: .public): took the keyboard for a text field")
+    }
+
+    /// The popover closed: if it had pulled DockDock to the front for typing and nothing else of ours wants the
+    /// keyboard, the app the user was in gets it back (after Esc; a click elsewhere has chosen its own target).
+    private func endPopoverFocus() {
+        let prev = frontBeforePopover, restore = restoreFocusOnClose && activatedForPopover
+        frontBeforePopover = nil
+        activatedForPopover = false
+        guard restore, let prev, !prev.isTerminated, NSApp.isActive,
+              !NSApp.windows.contains(where: { $0.isVisible && $0.isKeyWindow && !($0 is NSPanel) }) else { return }
+        DispatchQueue.main.async { prev.activate(options: []) }
     }
 
     // MARK: Right-click menus

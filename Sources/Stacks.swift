@@ -269,7 +269,8 @@ private struct StackListRow: View {
 // MARK: - Fan
 
 /// The fan: a transparent panel above the tile with the icons on a rising arc and a name pill beside each one. It is
-/// only on screen while its folder is open (`DockState.openPopover`); clicking elsewhere or pressing Esc closes it.
+/// only on screen while its folder is open (`DockState.openPopover`). What closes it (a click elsewhere, Esc, a Space
+/// change …) is the dock's popover dismissal (`TransientDismissal`), which counts this panel as part of the popover.
 @MainActor final class StackFan {
     static let shared = StackFan()
     static let icon = StackLogic.fanIcon
@@ -279,9 +280,11 @@ private struct StackListRow: View {
 
     private var panel: WPPanel?
     private var owner: String?
-    private var monitors: [Any] = []
 
     var isShowing: Bool { panel?.isVisible ?? false }
+
+    /// The fan's own panel: clicks on it are the fan's, not clicks outside the popover.
+    func owns(_ window: NSWindow) -> Bool { window === panel }
 
     /// Shows the fan for `owner` above `anchor` (the tile's frame in screen coordinates). `close` is called when the
     /// user dismisses it.
@@ -315,28 +318,11 @@ private struct StackListRow: View {
         p.setFrame(frame, display: false)
         p.orderFrontRegardless()
         panel = p
-        monitors = [
-            // Clicks in other apps. Clicks in our own windows come through the local monitor.
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { _ in dismiss() } as Any,
-            NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] e in
-                if e.type == .keyDown {
-                    guard e.keyCode == 53 else { return e }   // Esc
-                    dismiss()
-                    return nil
-                }
-                // The fan handles its own clicks; the dock's tiles toggle their own stack.
-                if let w = e.window, w === self?.panel || w is DockPanel { return e }
-                dismiss()
-                return e
-            } as Any,
-        ]
     }
 
     /// Hides the fan, but only when `owner` is the folder it is showing (or `owner` is nil).
     func hide(owner: String? = nil) {
         if let owner, owner != self.owner { return }
-        monitors.forEach { NSEvent.removeMonitor($0) }
-        monitors = []
         panel?.orderOut(nil)
         panel?.contentView = nil
         self.owner = nil
