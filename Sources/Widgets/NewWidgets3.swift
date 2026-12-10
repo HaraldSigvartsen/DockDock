@@ -357,7 +357,8 @@ final class NWGeneratorModel: ObservableObject {
     private init() {}
 
     func settings(_ ctx: WidgetContext) -> (kind: String, length: Int, symbols: Bool, words: Int) {
-        (ctx.config["kind"] ?? "uuid", Int(ctx.config["pwlen"] ?? "") ?? 20, ctx.config["symbols"] != "0", Int(ctx.config["words"] ?? "") ?? 30)
+        (ctx.config["kind"] ?? "uuid", min(64, max(8, Int(ctx.config["pwlen"] ?? "") ?? 20)), ctx.config["symbols"] != "0",
+         min(200, max(5, Int(ctx.config["words"] ?? "") ?? 30)))   // the steppers' ranges: a hand-edited config can't ask for a negative or endless length
     }
 
     func make(_ ctx: WidgetContext, kind: String) -> String {

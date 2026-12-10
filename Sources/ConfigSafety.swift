@@ -121,6 +121,15 @@ enum ConfigFiles {
         return dest
     }
 
+    /// A copy of a config that loaded fine, at most once a day (and none when it matches an existing backup), so even a
+    /// bug or "Reset everything" can be undone by copying config.json.bak-<date> back.
+    @discardableResult
+    static func snapshotOncePerDay(_ url: URL, now: Date = Date()) -> URL? {
+        let today = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bak-" + stamp(now, time: false))
+        if FileManager.default.fileExists(atPath: today.path) { return nil }
+        return backUp(url, now: now)
+    }
+
     private static func prune(dir: URL, prefix: String) {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(prefix) }

@@ -825,7 +825,7 @@ final class Store: ObservableObject {
         let migrated = cfg.migratedFromSingleDock
         var out = normalized(cfg)
         let revised = applyRevisions(&out)
-        if lossy || migrated || revised { ConfigFiles.backUp(url, now: now) }
+        if lossy || migrated || revised { ConfigFiles.backUp(url, now: now) } else { ConfigFiles.snapshotOncePerDay(url, now: now) }
         if migrated {
             // Keep the old single-dock file next to the new one, then write the new format right away.
             let old = url.deletingLastPathComponent().appendingPathComponent("config-before-docks.json")

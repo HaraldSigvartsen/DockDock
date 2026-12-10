@@ -108,9 +108,13 @@ enum SelfTestRobustness {
         let cur = Store.defaultConfig()
         let curData = Store.encode(cur).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let (c, cd) = load(curData)
-        check(c.outcome == .loaded && !c.needsSave && backups(in: cd).isEmpty && c.config.docks == cur.docks
+        check(c.outcome == .loaded && !c.needsSave && c.config.docks == cur.docks
               && c.config.profiles == cur.profiles && c.config.settings == cur.settings,
-              "robustness: a current config round-trips untouched, no backup, no rewrite")
+              "robustness: a current config round-trips untouched and is not rewritten")
+        check(backups(in: cd).count == 1 && fm.contents(atPath: cd.appendingPathComponent(backups(in: cd)[0]).path) == Data(curData.utf8),
+              "robustness: a config that loads fine is snapshotted once a day as config.json.bak-<date>")
+        _ = Store.loadConfig(at: cd.appendingPathComponent("config.json"), now: Date(timeIntervalSince1970: 1_700_000_000 + 3600))
+        check(backups(in: cd).count == 1, "robustness: the daily snapshot is not repeated the same day")
 
         // Unknown and extra fields everywhere are ignored; wrong types fall back per field; null is "not set".
         let extra = """

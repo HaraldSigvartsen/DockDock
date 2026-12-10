@@ -663,7 +663,7 @@ enum MWQuotes {
     static func index(_ ctx: WidgetContext, date: Date = Date()) -> Int {
         let n = all.count
         var skip = 0
-        if ctx.config["quoteDay"] == ymd(date) { skip = Int(ctx.config["quoteSkip"] ?? "") ?? 0 }
+        if ctx.config["quoteDay"] == ymd(date) { skip = min(100_000, max(0, Int(ctx.config["quoteSkip"] ?? "") ?? 0)) }   // clamped: Int.max would overflow below
         return (((mwDayNumber(date) + skip) % n) + n) % n
     }
 
@@ -672,7 +672,7 @@ enum MWQuotes {
     static func next(_ ctx: WidgetContext) {
         guard ctx.interactive else { return }
         let today = ymd()
-        let skip = (ctx.config["quoteDay"] == today ? Int(ctx.config["quoteSkip"] ?? "") ?? 0 : 0) + 1
+        let skip = (ctx.config["quoteDay"] == today ? min(100_000, max(0, Int(ctx.config["quoteSkip"] ?? "") ?? 0)) : 0) + 1
         ctx.setConfig("quoteDay", today)
         ctx.setConfig("quoteSkip", String(skip))
     }
