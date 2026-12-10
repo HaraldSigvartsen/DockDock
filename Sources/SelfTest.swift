@@ -382,6 +382,7 @@ enum SelfTest {
             SelfTestPerf.run(check)
             SelfTestOnboarding.run(check)
             SelfTestWidgets.run(check)
+            SelfTestMotion.run(check)
             SelfTestProfileStrip.run(check)
             SelfTestRecents.run(check)
             SelfTestSystemDock.run(check)

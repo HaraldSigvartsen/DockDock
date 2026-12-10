@@ -1,6 +1,6 @@
 # Widget candidates
 
-What DockDock has, what macOS ships and what CoolDock lists, with what each one needs. Written 9 Dec 2026.
+What DockDock has, what macOS ships and what CoolDock lists, with what each one needs. Written 9 Dec 2026, updated 10 Dec with the CoolDock research ([research/cooldock-widgets.md](research/cooldock-widgets.md)).
 
 **Sources and how far to trust them.** The macOS list is what Apple's own apps offer as desktop and Notification
 Center widgets (Apple marketing pages confirm Clock, Calendar, Reminders and Weather on the Tahoe desktop; the rest is
@@ -34,6 +34,36 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **l
 | Battery, CPU & RAM, Storage, Network, Uptime, Bluetooth Batteries | macOS (Batteries) + CoolDock | none |
 | Color Picker, Screenshot, Clipboard (25-item history), Trash, File Shelf, Recent File, Emoji, Converter, QR Code | CoolDock + ours | none |
 | AI Agents, Ask AI | ours | none |
+
+## Added on 10 Dec (motion and the CoolDock gap)
+
+Each has a tile, a gallery blurb, sample data for previews and a check in `Sources/SelfTestMotion.swift`.
+"Motion" says when it moves: **live** = while the dock shows, **hover** = under the pointer and for 4 s after the dock
+comes out, **started** = only after you start it. Nothing moves under Reduce Motion, in a hidden dock, or in a gallery
+preview that isn't hovered.
+
+| Widget | Source | Needs | Motion | Popover |
+| --- | --- | --- | --- | --- |
+| Ring Clock (`ringClock`) | CoolDock (Ring clock) | nothing | rings sweep once a second | big face, week and day of the year |
+| Pixel Clock (`pixelClock`) | CoolDock (Pixel clock) | nothing | dots fade between digits | none (menu: 12 or 24 hours) |
+| Overlap Clock (`overlapClock`) | CoolDock (Overlap clock) | nothing | digits roll | none (menu: 12 or 24 hours) |
+| Year Dots (`yearDots`) | ours | nothing | today's dot breathes on hover | the year by month, days and weeks left |
+| Forecast (`forecast`) | CoolDock (hourly, 7 days) | network: the Weather tile's Open-Meteo request, nothing extra | icon animates on hover | week with highs and lows, wind, UV, sun |
+| Agenda (`agenda`) | CoolDock (Agenda) | Calendars | countdown ring sweeps | next days, Join buttons |
+| CPU, Memory, Network Graph (`cpuGraph`, `memGraph`, `netGraph`) | CoolDock (system charts) | nothing | the line scrolls (10 fps, live) | bigger graph, now, average, peak |
+| Posture (`posture`) | CoolDock | nothing (plays a system sound) | figure slouches, springs up | interval choice |
+| Breathe (`breathe`) | ours | nothing (plays a system sound at the end) | circle breathes (started) | pattern and length |
+| Habit Tracker (`habits`) | CoolDock (added in 1.8) | nothing | ring fills, check pops | last 28 days, streaks |
+| Metronome (`metronome`) | CoolDock | nothing (system sounds) | pendulum swings (started) | tempo, beats per bar, tap tempo |
+| Soundscape (`soundscape`) | CoolDock (Background Sounds) | nothing; sound is made on the Mac | bars dance (started) | sound, volume, sleep timer |
+| Quick Search (`quickSearch`) | CoolDock (Search) | nothing; Spotlight decides what you may find | none | search field and results |
+
+Motion on existing widgets: Clock and Battery digits roll, Analog Clock second hand ticks with a spring, Weather
+tile has the animated picture, Now Playing has equaliser bars, Battery fill glides and shimmers while charging.
+
+**Needs a hands-on look** (only checked as stills and in tests): the Weather tile and Forecast animation, the analog
+second hand's spring, Now Playing bars, Battery shimmer, Posture, Breathe, Metronome and Soundscape (sound and
+timing), Quick Search results, Agenda with real calendars.
 
 ## Candidates
 
@@ -82,4 +112,7 @@ Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **l
 | Empty Trash with count | CoolDock-style | Automation | S | later (the Trash widget empties it; the count needs Full Disk Access) |
 | Screen recording shortcut | CoolDock | would prompt for Screen Recording | S | skip: the Screenshot widget opens the capture toolbar |
 | Business tiles (GitHub, Shopify, Linear, analytics) | CoolDock | accounts, network | L | skip |
+| Visibility triggers (show a tile only while playing, on high CPU, low battery, before meetings) and a Hidden Widgets menu | CoolDock | none | M | later: touches the strip and the dock models, see research/cooldock-widgets.md |
+| Voice Memo, Quick Contacts, Recent Photo, Keyboard Lock | CoolDock | Microphone, Contacts, Photos, Accessibility | M | later |
+| Wallpaper widget, Custom GIF | CoolDock | system change / content source | M | skip |
 | Scripted widgets (manifest + script) | VISION.md | none | L | later (3.0) |

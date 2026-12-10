@@ -372,7 +372,7 @@ private struct GalleryCard: View {
         let added = model.justAdded[kind] != nil
         let hover = hoverFlag.on
         return VStack(alignment: .leading, spacing: 6) {
-            GalleryPreview(kind: kind, theme: theme, width: width - 12, height: 100, boost: 1.6)
+            GalleryPreview(kind: kind, theme: theme, width: width - 12, height: 100, boost: 1.6, animate: hover)
                 .overlay(alignment: .bottomTrailing) {
                     if hover || added {
                         Button { model.selected = kind; model.add(kind) } label: {
@@ -460,6 +460,8 @@ struct GalleryPreview: View {
     let height: CGFloat
     let boost: CGFloat
     var wallpaper = true
+    /// The pointer is over the preview: animated widgets move (and only then).
+    var animate = false
 
     @ViewBuilder private func tile(size: CGFloat, pad: CGFloat, wf: CGFloat, look: Theme) -> some View {
         let t = WidgetContent(item: GalleryPreviewItems.item(kind), size: size, theme: look, interactive: false)
@@ -486,6 +488,7 @@ struct GalleryPreview: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .environment(\.dockVisible, false)   // clocks draw once; nothing ticks
+        .environment(\.wmHovered, animate)   // animated widgets move only while hovered (WidgetMotion.swift)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -495,13 +498,15 @@ struct GalleryPreview: View {
 
 private struct GalleryDetail: View {
     @ObservedObject var model: WidgetGalleryModel
+    @StateObject private var previewHover = StackFlag()
 
     var body: some View {
         VStack(spacing: 0) {
             if let k = model.selected {
                 GalleryScroll {
                     VStack(alignment: .leading, spacing: 14) {
-                        GalleryPreview(kind: k, theme: model.targetTheme, width: GL.detail - 32, height: 120, boost: 2.1)
+                        GalleryPreview(kind: k, theme: model.targetTheme, width: GL.detail - 32, height: 120, boost: 2.1, animate: previewHover.on)
+                            .overlay(Color.clear.contentShape(Rectangle()).onHover { previewHover.on = $0 })
                         VStack(alignment: .leading, spacing: 4) {
                             Text(k.title).font(.system(size: 20, weight: .semibold)).lineLimit(2)
                             Text(k.category).font(.system(size: 12)).foregroundStyle(.secondary)

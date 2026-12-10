@@ -85,6 +85,7 @@ struct WidgetTile: View {
         WidgetContent(item: item, size: size, scale: scale, theme: settings.theme, interactive: true,
                       openPopover: { state.togglePopover(pid) }, closePopover: close,
                       reflection: (settings.edge.side, state.geo.pad))
+            .environment(\.wmHovered, hovered)
             .offset(settings.edge.awayOffset(lift))
             // A custom label (set in the visual editor) shows for every widget, even ones that display text.
             .hoverLabel(item.customLabel ?? label(kind), show: hovered && settings.showLabels && state.draggingID == nil && state.openPopover != pid
@@ -259,6 +260,7 @@ struct WidgetContent: View {
         }
         .allowsHitTesting(interactive)
         .modifier(WidgetAccessibilityFallback(kind: item.widget ?? .clock, label: item.customLabel))
+        .environment(\.wmInteractive, interactive)
     }
 }
 
@@ -302,9 +304,12 @@ struct ClockWidget: View {
         // Shows hours and minutes only, so it redraws once a minute, not once a second.
         VisibleTimeline(.everyMinute) { ctx in
             VStack(spacing: 0) {
-                Text(ctx.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                // The digits roll when the minute changes (WidgetMotion.swift).
+                let hm = ctx.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(appLocale))
+                Text(hm)
                     .font(.system(size: size * 0.36, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .wmRoll(hm)
                 Text(ctx.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
                     .font(.system(size: size * 0.17, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -340,6 +345,7 @@ struct AnalogClockWidget: View {
     }
 
     private func dial(_ date: Date) -> some View {
+        ZStack {
         Canvas { c, sz in
                 let r = min(sz.width, sz.height) / 2
                 let ctr = CGPoint(x: sz.width / 2, y: sz.height / 2)
@@ -360,8 +366,10 @@ struct AnalogClockWidget: View {
                 }
                 hand((h + m / 60) / 12 * 2 * .pi, r * 0.5, 2.4, .black)
                 hand((m + s / 60) / 60 * 2 * .pi, r * 0.74, 1.8, .black)
-                if seconds { hand(s / 60 * 2 * .pi, r * 0.8, 0.9, accent) }
-                c.fill(Path(ellipseIn: CGRect(x: ctr.x - 2, y: ctr.y - 2, width: 4, height: 4)), with: .color(accent))
+            }
+            // The second hand ticks with a little spring instead of jumping (WidgetMotion.swift).
+            if seconds { WMSecondHand(date: date, length: size * 0.45 * 0.8, width: 0.9, color: accent, springs: true) }
+            Circle().fill(accent).frame(width: 4, height: 4)
             }
             .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
             .accessibilityElement(children: .ignore)
@@ -623,7 +631,16 @@ struct NextEventWidget: View {
 
 final class WeatherModel: ObservableObject {
     static let shared = WeatherModel()
-    struct Reading: Codable, Equatable { var temp: Double; var code: Int; var fetched: Date }
+    struct Reading: Codable, Equatable {
+        var temp: Double; var code: Int; var fetched: Date
+        /// From the same request: day or night, wind, feels-like, the next hours and days (WeatherForecast.swift).
+        var isDay = true
+        var wind: Double?
+        var windDirection: Double?
+        var feelsLike: Double?
+        var hourly: [WMHour] = []
+        var daily: [WMDay] = []
+    }
     enum Problem { case offline, notFound }
 
     @Published var readings: [String: Reading] = [:]
@@ -631,7 +648,7 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var problems: [String: Problem] = [:]
     private var retryAfter: [String: Date] = [:]
     private var inFlight: Set<String> = []
-    private static let defaultsKey = "weather.readings.v1"
+    private static let defaultsKey = "weather.readings.v2"
     /// Readings are good for 15 minutes; after a failed request nothing is asked again for 5 (offline) or 30 (unknown
     /// city) minutes, so a missing network doesn't turn every redraw into a request.
     static let freshFor: TimeInterval = 15 * 60
@@ -666,11 +683,13 @@ final class WeatherModel: ObservableObject {
             do {
                 let place = try await GeoCache.locate(city)
                 var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
-                c.queryItems = [.init(name: "latitude", value: String(place.lat)), .init(name: "longitude", value: String(place.lon)),
-                                .init(name: "current", value: "temperature_2m,weather_code")]
+                var items: [URLQueryItem] = [.init(name: "latitude", value: String(place.lat)), .init(name: "longitude", value: String(place.lon)),
+                                             .init(name: "current", value: WMWeatherFeed.currentFields)]
+                items += WMWeatherFeed.extraQuery   // one request: now, the next hours and the week
+                c.queryItems = items
                 let (data, resp) = try await WidgetNet.session.data(from: c.url!)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200, let r = Self.parse(data) else { throw WidgetNet.Failure.offline }
-                self.readings[city] = Reading(temp: r.temp, code: r.code, fetched: Date())
+                guard (resp as? HTTPURLResponse)?.statusCode == 200, let r = WMWeatherFeed.decode(data, fetched: Date()) else { throw WidgetNet.Failure.offline }
+                self.readings[city] = r
                 self.problems[city] = nil
                 self.retryAfter[city] = nil
                 self.persist()
@@ -751,15 +770,26 @@ struct WeatherWidget: View {
 
     private func face(_ r: WeatherModel.Reading?, problem: WeatherModel.Problem?) -> some View {
         let icon = r.map { WeatherModel.symbol($0.code) } ?? (problem == .notFound ? "questionmark.circle" : (problem == .offline ? "icloud.slash" : "cloud"))
+        let temp = r.map { WeatherModel.degrees($0.temp) } ?? "–"
         return VStack(spacing: size * 0.02) {
             HStack(spacing: size * 0.06) {
-                Image(systemName: icon)
-                    .symbolRenderingMode(.multicolor)
-                    .font(.system(size: size * 0.3))
-                Text(r.map { WeatherModel.degrees($0.temp) } ?? "–")
+                if let r {
+                    // Rays turn, clouds drift, rain falls: while the pointer is over the tile and for a few seconds
+                    // after the dock comes out (WidgetMotion.swift).
+                    WMLive(interactive: interactive, fps: 12, ambient: true) { f in
+                        WMWeatherIcon(kind: WMWeatherKind.from(code: r.code), isDay: r.isDay, t: f.t, animating: f.animating)
+                    }
+                    .frame(width: size * 0.36, height: size * 0.36)
+                } else {
+                    Image(systemName: icon)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: size * 0.3))
+                }
+                Text(temp)
                     .font(.system(size: size * 0.3, weight: .semibold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .wmRoll(temp)
             }
             Text(problem == .notFound ? "City not found" : city)
                 .font(.system(size: size * 0.16, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
@@ -806,15 +836,23 @@ struct BatteryWidget: View {
     }
 
     var body: some View {
+        let low = (mon.batteryLevel ?? 100) <= 15 && !mon.charging
         VStack(spacing: size * 0.04) {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.32, weight: .regular))
-                .foregroundStyle((mon.batteryLevel ?? 100) <= 15 && !mon.charging ? Color.red : Color.primary,
-                                 mon.charging ? Color.green : Color.primary)
-                .symbolRenderingMode(.palette)
+            if let level = mon.batteryLevel {
+                // A drawn battery: the fill glides to the new level, a soft shimmer runs along it while charging
+                // (while hovered and a few seconds after the dock comes out).
+                WMLive(fps: 20, ambient: true, active: mon.charging) { f in
+                    WMBatteryGlyph(level: level, charging: mon.charging, low: low, shimmer: mon.charging ? (f.t / 1.8).truncatingRemainder(dividingBy: 1) : nil)
+                }
+                .frame(width: size * 0.5, height: size * 0.26)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.32, weight: .regular))
+            }
             Text(mon.batteryLevel.map { "\($0)%" } ?? "Power")
                 .font(.system(size: size * 0.2, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .wmRoll(mon.batteryLevel.map { "\($0)%" } ?? "Power")
         }
         .tile(width: size, height: size, enabled: tiles)
         .onTapGesture {

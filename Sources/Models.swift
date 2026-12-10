@@ -23,6 +23,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case wifi, vpn, localIP, topProcesses, aboutMac, timeMachine, powerActions
     case hiddenFiles, desktopIcons, dice, generator, textTools
     case weekNumber, moonPhase, macTips, counter, eyeBreak, focus
+    // Widgets in NewWidgets5-7.swift (registered in NewWidgets5.swift)
+    case ringClock, pixelClock, overlapClock, yearDots, forecast, agenda
+    case cpuGraph, memGraph, netGraph
+    case posture, breathe, habits, metronome, soundscape, quickSearch
     var id: String { rawValue }
 
     /// Registry entry for add-on widgets (nil for the built-in ones).

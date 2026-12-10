@@ -226,6 +226,14 @@ struct NowPlayingWidget: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if let t {
+                // Equaliser bars dance while a track plays (WidgetMotion.swift); dots when paused.
+                WMLive(interactive: interactive, fps: 15, active: t.playing) { f in
+                    WMEqualizer(playing: t.playing, t: f.t, color: accent, bars: 4)
+                }
+                .frame(width: size * 0.2, height: size * 0.28)
+                .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, size * 0.13)
         .tile(width: size * WidgetKind.nowPlaying.widthFactor, height: size, enabled: tiles)

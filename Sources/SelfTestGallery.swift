@@ -35,8 +35,9 @@ enum SelfTestGallery {
         check(perCat.reduce(0, +) == all.count && WidgetGalleryCatalog.count(.all, added: none) == all.count,
               "the category counts add up to all \(all.count) widgets (\(perCat))")
         let new = WidgetGalleryCatalog.newest
-        check(new.count == 23 && new.first == all.last && Set(new) == Set(all.suffix(23)) && WidgetGalleryCatalog.count(.new, added: none) == 23,
-              "New lists the 23 newest widgets, newest first")
+        let n = WidgetGalleryCatalog.newCount
+        check(new.count == n && new.first == all.last && Set(new) == Set(all.suffix(n)) && WidgetGalleryCatalog.count(.new, added: none) == n,
+              "New lists the \(n) newest widgets, newest first")
         check(WidgetGalleryCatalog.widgets(in: .added, added: [.clock, .trash]) == all.filter { $0 == .clock || $0 == .trash },
               "Added to this dock lists exactly the widgets on the dock")
         check(WidgetGalleryCatalog.sections.first == .all && WidgetGalleryCatalog.sections.count == 3 + cats.count, "the sidebar lists All, Added, New and every category")

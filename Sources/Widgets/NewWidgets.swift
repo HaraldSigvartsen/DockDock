@@ -33,7 +33,7 @@ enum NewWidgets {
         WidgetSpec(raw: "counter", title: "Counter", symbol: "plus.circle", category: "Productivity", hoverLabel: true),
         WidgetSpec(raw: "eyeBreak", title: "Eye Break", symbol: "eye", category: "Productivity", hoverLabel: true),
         WidgetSpec(raw: "focus", title: "Focus", symbol: "moon.fill", category: "Controls", widthFactor: 1.2),
-    ]
+    ] + NewWidgets5.specs   // NewWidgets5-7.swift
 
     @ViewBuilder static func view(_ raw: String, ctx: WidgetContext) -> some View {
         switch raw {
@@ -60,7 +60,7 @@ enum NewWidgets {
         case "localIP": LocalIPWidget(ctx: ctx)
         case "vpn": VPNWidget(ctx: ctx)
         case "wifi": WifiWidget(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets5.view(raw, ctx: ctx)
         }
     }
 
@@ -88,7 +88,7 @@ enum NewWidgets {
         case "localIP": LocalIPWidgetMenu(ctx: ctx)
         case "vpn": VPNWidgetMenu(ctx: ctx)
         case "wifi": WifiWidgetMenu(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets5.menu(raw, ctx: ctx)
         }
     }
 
@@ -111,19 +111,19 @@ enum NewWidgets {
         case "localIP": LocalIPWidgetPopover(ctx: ctx)
         case "vpn": VPNWidgetPopover(ctx: ctx)
         case "wifi": WifiWidgetPopover(ctx: ctx)
-        default: EmptyView()
+        default: NewWidgets5.popover(raw, ctx: ctx)
         }
     }
 
     /// Widgets without a context menu of their own.
-    static let noMenu: Set<String> = []
+    static let noMenu: Set<String> = NewWidgets5.noMenu
 
     /// Clean up per-instance state when a widget is removed from the dock.
     static func didRemove(_ raw: String, id: UUID) {
         switch raw {
         case "dice": NWDiceModel.shared.forget(id)
         case "macTips": NWTipsModel.shared.forget(id)
-        default: break
+        default: NewWidgets5.didRemove(raw, id: id)
         }
     }
 }
