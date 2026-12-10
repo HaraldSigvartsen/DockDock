@@ -105,7 +105,7 @@
 | **Keyboard access** | <kbd>⌃⌥D</kbd> puts the keyboard on a dock. Arrows move along it, <kbd>Return</kbd> opens, <kbd>↑</kbd> opens the menu, and typing a name jumps to it. The shortcut can be changed in Settings. |
 | **Hide when a window covers it** | A visibility mode per dock. The dock stays up until a window reaches it, then slides away and comes back after the window has moved off. |
 | **Badges** | Badges from your apps show up on their icons. |
-| **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock and brings it back when you turn the option off or quit. |
+| **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock (auto-hide, no bouncing, smallest size, so only a sliver shows in Mission Control) and brings everything back when you turn the option off or quit. |
 
 </details>
 
@@ -202,7 +202,7 @@ All of them are optional. Decline any and the rest of DockDock keeps working.
 
 <br>
 
-Only if you want it to. Turn on **Replace the macOS Dock** and DockDock sets the Dock to auto-hide with a very long delay. It puts your settings back when you turn the option off or quit. Leave it off and DockDock runs next to the Dock.
+Only if you want it to. Turn on **Replace the macOS Dock** and DockDock sets the Dock to auto-hide with a very long delay and shrinks it to its smallest size, because Mission Control shows the Dock even when it auto-hides; macOS has no setting to remove it there completely, so a thin sliver remains in Mission Control. Your pinned apps are never touched, and your settings come back when you turn the option off or quit. Leave it off and DockDock runs next to the Dock.
 
 </details>
 

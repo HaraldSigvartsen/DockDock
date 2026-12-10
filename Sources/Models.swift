@@ -588,11 +588,19 @@ struct DockSettings: Codable, Equatable {
     }
 }
 
+/// The user's own com.apple.dock values, kept while "Replace the macOS Dock" is on. A nil optional means the key was
+/// not set (restoring deletes it). Every field after `launchanim` is optional so older config files still load.
 struct SavedSystemDock: Codable, Equatable {
     var autohide: Bool
     var delay: Double?
     var noBouncing: Bool?
     var launchanim: Bool?
+    /// Which key set was captured: nil/1 = the first four above, 2 = also the size keys below (so a nil there is a real "not set").
+    var captured: Int?
+    var tilesize: Double?
+    var magnification: Bool?
+    var showRecents: Bool?
+    var showIndicators: Bool?
 }
 
 struct Config: Codable {
