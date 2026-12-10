@@ -854,6 +854,9 @@ final class DockController: NSObject {
         let L = computeLayout(entries: state.entries, g: state.geo, mag: state.mag)
         let index = L.hoveredIndex.flatMap { $0 < state.entries.count ? $0 : nil }
         if let i = index, let app = runningApp(state.entries[i]) { DockMenuWindows.insert(into: menu, app: app) }
+        if let i = index, let app = runningApp(state.entries[i]) {
+            AppRecents.insert(into: menu, bundleID: app.bundleIdentifier, appURL: app.bundleURL)
+        }
         // The menu sits on the item at rest, like the macOS Dock's: just above the bar, not above a magnified icon.
         let rest = computeLayout(entries: state.entries, g: state.geo, mag: MagState())
 

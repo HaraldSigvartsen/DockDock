@@ -16,7 +16,9 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 ## Next (2.5)
 
-- [ ] Recents per app in the menu (and for hidden apps, like Tahoe). M
+- [x] Recents per app in the menu. M — agent `recents`
+  - Done for running apps (and pinned apps that are running). Left: apps that aren't running, and a "Show all Recents" item.
+  - Not verified by eye: the real `.sfl3` format is read from the documented archive layout (`items` → `SFLListItem` → `Bookmark`); the self-test uses a synthetic archive. Right-click Preview or TextEdit and check the list shows.
 - [ ] Progress ring on icons (downloads, builds) and a poof when an item is dragged out. M
 - [ ] Drop a file on an icon to open it with that app; spring-loaded folders. M
 - [ ] Minimised windows next to the divider, like macOS. M
