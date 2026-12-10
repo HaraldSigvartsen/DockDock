@@ -5,6 +5,7 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 ## Unreleased
 
+- **Profile buttons no longer run off-screen on a side dock.** On a dock at the left or right edge the profile switcher was one long row, wider than the dock's narrow window, so with many profiles half of it ended up off the screen. It now stacks the buttons in a column and cuts very long names to fit.
 - **A new README.** It now reads like a landing page: hero image, feature cards, widget and theme galleries, a permissions table, FAQ and a comparison. The README images are drawn by `--snapshot-readme` with a designed wallpaper, and there is a new window-preview picture.
 - **Idle stays idle.** The docks' frame loop used to run at the display's refresh rate even with the pointer far away (two docks: 240 frames a second, about 3 % of a core). It now sleeps after 0.3 s without movement and wakes on any pointer event or change. Hidden docks no longer redraw widgets: CPU and RAM bars, volume, Now Playing and the clock-style widgets only poll or tick while a dock is showing, and the CPU/RAM monitor only redraws when a whole percent changes. Accessibility is no longer polled every 3 s once it is on. Nothing looks different. A new self-test measures two idle docks and fails above 2 frames a second or 2 % of a core.
 

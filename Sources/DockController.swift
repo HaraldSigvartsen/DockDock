@@ -66,7 +66,20 @@ struct DockGeometry: Equatable {
     /// Panel size along the main axis.
     var panelLength: CGFloat { vertical ? panelSize.height : panelSize.width }
     var labelSpace: CGFloat { 30 }
-    var stripHeight: CGFloat { 30 }
+    /// Number of profiles the strip shows (set in `relayout`); a vertical dock stacks them, so it needs this to size the strip.
+    var profileCount = 0
+    /// Length of the profile strip along the main axis. Horizontal docks: one row of pills. Vertical docks stack
+    /// the pills (the panel is narrow), capped so the strip never outgrows the panel.
+    var stripHeight: CGFloat { DockGeometry.stripLength(profiles: profileCount, vertical: vertical, panelLength: panelLength) }
+    /// Widest the strip may be across the bar: a vertical dock's panel is narrow, so long names are cut to fit.
+    var stripMaxWidth: CGFloat? { vertical ? max(40, panelSize.width - distance - 4) : nil }
+
+    static let stripRow: CGFloat = 25
+    static func stripLength(profiles: Int, vertical: Bool, panelLength: CGFloat) -> CGFloat {
+        guard vertical else { return 30 }
+        let stacked = CGFloat(max(1, profiles)) * stripRow + 6
+        return max(30, min(stacked, panelLength - 12))
+    }
 
     // Older names (from when every dock was horizontal); they mean the same main/cross-axis values.
     var baseLeft: CGFloat { get { baseStart } set { baseStart = newValue } }
@@ -424,6 +437,7 @@ final class DockController: NSObject {
         let content = entries.reduce(0) { $0 + $1.baseWidth } + g.spacing * CGFloat(max(0, entries.count - 1))
         g.baseLength = content + g.pad * 2
         g.maxGrowth = DockController.maxGrowth(entries: entries, g: g)
+        g.profileCount = Store.shared.config.profiles.count
 
         let extra = (g.magSize - g.size) * 3.2 + 140
         let length = min(mainRoom, (g.baseLength + extra).rounded())

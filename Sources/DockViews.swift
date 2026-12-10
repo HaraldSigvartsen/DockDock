@@ -236,7 +236,7 @@ struct DockRootView: View {
     /// The profile switcher: above the magnified icons and labels of a horizontal dock; at the top end of a vertical
     /// dock (bottom end when it is top-aligned), past the room the bar grows into, flush with the bar's edge side.
     @ViewBuilder private func stripView(_ s: DockEnv, g: DockGeometry) -> some View {
-        let strip = ProfileStrip(theme: s.theme, dockID: state.dockID)
+        let strip = ProfileStrip(theme: s.theme, dockID: state.dockID, vertical: g.vertical, maxWidth: g.stripMaxWidth)
         if g.vertical {
             let growth = g.align == .center ? g.maxGrowth / 2 : g.maxGrowth
             let wanted = s.dock.align == .leading
@@ -982,24 +982,30 @@ struct DockMenuItems: View {
 struct ProfileStrip: View {
     let theme: Theme
     let dockID: UUID
+    /// A vertical dock's panel is narrow: stack the pills and cut long names instead of running off the screen.
+    var vertical = false
+    var maxWidth: CGFloat? = nil
     @ObservedObject var store = Store.shared
 
     var body: some View {
         let current = store.profile(forDock: dockID).id
-        HStack(spacing: 3) {
-            ForEach(store.config.profiles) { p in
+        let pills = ForEach(store.config.profiles) { p in
                 let on = p.id == current
                 Text(p.name)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .foregroundStyle(on ? Color.white : Color.primary)
                     .background(Capsule().fill(on ? theme.accent.color : Color.primary.opacity(0.08)))
                     .contentShape(Capsule())
                     .onTapGesture { withAnimation(.spring(duration: 0.3)) { store.setProfile(p.id, forDock: dockID) } }
             }
+        Group {
+            if vertical { VStack(spacing: 3) { pills } } else { HStack(spacing: 3) { pills } }
         }
         .padding(3)
+        .frame(maxWidth: maxWidth)
         .background(ThemedBackground(theme: theme.background == .transparent ? Theme.presets[3] : theme, radius: 14))
-        .fixedSize()
+        .fixedSize(horizontal: maxWidth == nil, vertical: true)
     }
 }
