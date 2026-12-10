@@ -5,7 +5,7 @@ file on every run, turns each line into a ROADMAP item (or a fix), and moves it 
 
 ## New
 <!-- one line per item; the newest on top -->
-- Widget gallery density (from the main session's own look at the renders): at the default 900pt width it shows only 2 big columns, so 77 widgets take a lot of scrolling. Make cards shorter (preview + name + hover-only Add, blurb moves to the detail pane and a tooltip), 3-4 columns at 900pt, bigger window default if needed. Also check the whole render doesn't look grey-washed (agent saw it offscreen; may be an offscreen-only artifact: if so leave it).
+- (taken by settings-redesign agent, do not duplicate) Widget gallery density (from the main session's own look at the renders): at the default 900pt width it shows only 2 big columns, so 77 widgets take a lot of scrolling. Make cards shorter (preview + name + hover-only Add, blurb moves to the detail pane and a tooltip), 3-4 columns at 900pt, bigger window default if needed. Also check the whole render doesn't look grey-washed (agent saw it offscreen; may be an offscreen-only artifact: if so leave it).
 
 ## Handled
 - Bug (from the readme agent): a dock of widgets on the right edge rendered half off-screen when the demo had 8 profiles; find out why (profile strip height vs. screen height?) and fix with a self-test.
