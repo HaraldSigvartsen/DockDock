@@ -382,6 +382,7 @@ enum SelfTest {
             SelfTestWidgets.run(check)
             SelfTestProfileStrip.run(check)
             SelfTestRecents.run(check)
+            SelfTestGallery.run(check)
             // Updates: version order, and only the release's own zip on github.com is accepted.
             check(Updater.isNewer("2.10", than: "2.9") && Updater.isNewer("2.1.1", than: "2.1") && !Updater.isNewer("2.1", than: "2.1.0")
                   && !Updater.isNewer("2.0", than: "2.1") && Updater.isNewer("3", than: "2.99"),

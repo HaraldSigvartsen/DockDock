@@ -29,7 +29,7 @@ Rules: [docs/AUTOPILOT.md](docs/AUTOPILOT.md). Size: S under an hour, M a few ho
 
 ## Later (3.0)
 
-- [ ] Widget gallery with live previews and per-widget settings. L
+- [x] Widget gallery with live previews (window with sidebar, search, large cards and a detail pane; per-widget settings stay on the dock). L
 - [x] 20 more widgets: 23 added (Wi-Fi, VPN, Focus, Battery Health, Memory and more, see docs/WIDGETS.md). Left for later: CPU temperature (no public API), Music queue, weather radar. L
 - [ ] Dock import/export as a file (themes are done). M
 - [ ] Scripted widgets (manifest plus script or Shortcut). L

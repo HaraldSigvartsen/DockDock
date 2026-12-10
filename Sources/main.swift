@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
-    private var galleryPopover: NSPopover?
 
     override init() {
         super.init()
@@ -69,6 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let dockIdx = i + 3 < args.count ? Int(args[i + 3]) : nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { self.snapshotSettings(to: args[i + 1], page: args[i + 2], dockIndex: dockIdx) }
+            }
+            return
+        }
+        if let i = args.firstIndex(of: "--snapshot-gallery"), i + 1 < args.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { self.snapshotGallery(to: args[i + 1]) }
             }
             return
         }
@@ -443,21 +448,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func showGalleryAction(_ sender: NSMenuItem) {
         guard let p = sender.representedObject as? MenuPayload else { return }
-        // Wait for the menu to close before anchoring the popover to the menu bar icon.
+        // After the menu has closed, so its click doesn't count as a click elsewhere.
         DispatchQueue.main.async { self.showGallery(dock: p.dock) }
     }
 
-    /// The widget gallery in a popover under the menu bar icon (what the + button used to show).
-    func showGallery(dock: UUID) {
-        guard let button = statusItem?.button else { openSettings(dock: dock, page: .content); return }
-        galleryPopover?.close()
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.contentViewController = NSHostingController(rootView: AddPanel(dockID: dock) { [weak pop] in pop?.close() }.appLocaleEnvironment())
-        galleryPopover = pop
-        NSApp.activate(ignoringOtherApps: true)
-        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    }
+    /// The widget gallery window, adding to `dock`.
+    func showGallery(dock: UUID) { WidgetGalleryWindow.shared.show(dock: dock) }
 
     @objc private func toggleDock() { toggleAllDocks() }
     @objc private func toggleJiggle() {

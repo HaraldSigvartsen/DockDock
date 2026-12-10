@@ -115,7 +115,7 @@
   <img src="docs/images/widgets.jpg" alt="Three rows of DockDock widgets: clocks, a month calendar, time zones and sun times; Now Playing, battery, CPU and RAM, storage, uptime, volume and dark mode; Pomodoro, timer, stopwatch, water, to-do, calculator and day progress" width="100%">
 </p>
 
-Add a widget from the menu bar icon, from Settings → Content, or by right-clicking a dock (Add to Dock).
+Click the **+** at the end of a dock (or **Open Widget Gallery…** in the menu bar icon, or right-click a dock ▸ Add to Dock ▸ Widget) to open the widget gallery: search, browse by category or what's new, see each widget as it will look on your dock, and add it with a click. You can also add widgets from Settings → Content.
 
 <details>
 <summary><b>All widgets</b></summary>

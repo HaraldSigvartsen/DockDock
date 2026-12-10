@@ -209,7 +209,7 @@ struct WidgetContent: View {
                                                city: item.config?["city"] ?? "New York")
             case .date: DateWidget(size: size)
             case .nextEvent: NextEventWidget(size: size, tiles: tiles, accent: accent, interactive: interactive)
-            case .weather: WeatherWidget(size: size, tiles: tiles, city: item.config?["city"] ?? "Oslo")
+            case .weather: WeatherWidget(size: size, tiles: tiles, city: item.config?["city"] ?? "Oslo", interactive: interactive)
             case .battery: BatteryWidget(size: size, tiles: tiles)
             case .stats: StatsWidget(size: size, tiles: tiles, accent: accent)
             case .pomodoro: PomodoroWidget(size: size, tiles: tiles, accent: accent)
@@ -233,76 +233,6 @@ struct WidgetContent: View {
             }
         }
         .allowsHitTesting(interactive)
-    }
-}
-
-// MARK: - Gallery
-
-struct WidgetGallery: View {
-    var compact = false
-    /// The dock widgets are added to; nil = the dock selected in settings.
-    var dockID: UUID? = nil
-    var onAdd: () -> Void = {}
-    @ObservedObject var store = Store.shared
-    @ObservedObject var nav = SettingsNav.shared
-
-    private var target: UUID { dockID ?? nav.dock }
-
-    var body: some View {
-        if compact {
-            ScrollView { grid }.frame(height: 400)
-        } else {
-            grid
-        }
-    }
-
-    private var grid: some View {
-        let theme = store.dock(target).theme
-        return VStack(alignment: .leading, spacing: 16) {
-            ForEach(WidgetKind.categories, id: \.self) { cat in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(cat.uppercased())
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 118 : 132), spacing: 10)], spacing: 10) {
-                        ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in
-                            card(w, theme: theme)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(2)
-    }
-
-    private func card(_ w: WidgetKind, theme: Theme) -> some View {
-        let count = store.profile(forDock: target).items.filter { $0.widget == w }.count
-        return Button {
-            withAnimation(.spring(duration: 0.3)) { store.add(.widget(w), toDock: target) }
-            onAdd()
-        } label: {
-            VStack(spacing: 8) {
-                ZStack {
-                    ThemedBackground(theme: theme.background == .transparent ? Theme.presets[3] : theme, radius: 14)
-                    WidgetContent(item: .widget(w), size: 40, theme: theme, interactive: false)
-                }
-                .frame(height: 62)
-                .themeScheme(theme)
-                HStack(spacing: 4) {
-                    Text(w.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: count > 0 ? "checkmark.circle.fill" : "plus.circle.fill")
-                        .foregroundStyle(count > 0 ? Color.green : theme.accent.color)
-                }
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Add \(w.title)")
     }
 }
 
@@ -638,10 +568,12 @@ struct WeatherWidget: View {
     let size: CGFloat
     let tiles: Bool
     let city: String
+    /// false in gallery previews: a sample reading, no network.
+    var interactive = true
     @ObservedObject var weather = WeatherModel.shared
 
     var body: some View {
-        let r = weather.reading(for: city)
+        let r = interactive ? weather.reading(for: city) : WeatherModel.Reading(temp: 11, code: 2, fetched: Date())
         VStack(spacing: size * 0.02) {
             HStack(spacing: size * 0.06) {
                 Image(systemName: r.map { WeatherModel.symbol($0.code) } ?? "cloud")

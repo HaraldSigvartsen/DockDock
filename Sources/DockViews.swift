@@ -670,40 +670,8 @@ struct AddButtonTile: View {
             .frame(width: g.vertical ? g.size : g.size * 0.62, height: g.vertical ? g.size * 0.62 : g.size)
             .hoverLabel("Add Widget or App", show: hovered && settings.showLabels, edge: settings.edge)
             .contentShape(Rectangle())
-            .onTapGesture { state.togglePopover("add") }
-            .livePopover(isPresented: state.popoverBinding("add"), arrowEdge: settings.edge.away) {
-                AddPanel(dockID: state.dockID) { state.openPopover = nil }
-            }
+            .onTapGesture { WidgetGalleryWindow.shared.show(dock: state.dockID) }
             .liveContextMenu { DockMenuItems(dockID: state.dockID) }
-    }
-}
-
-/// Widget gallery plus "add app / separator / settings" – shown from the + button and the menu bar icon.
-struct AddPanel: View {
-    let dockID: UUID
-    let close: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            WidgetGallery(compact: true, dockID: dockID) { close() }
-            Divider()
-            HStack {
-                Button {
-                    close()
-                    AppDelegate.shared.pickAndAdd(dock: dockID)
-                } label: { Label("Add App or Folder…", systemImage: "app.badge.plus") }
-                Button {
-                    withAnimation { Store.shared.add(.separator, toDock: dockID) }
-                } label: { Label("Separator", systemImage: "line.diagonal") }
-                Spacer()
-                Button("Settings…") {
-                    close()
-                    AppDelegate.shared.openSettings(dock: dockID)
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 560)
     }
 }
 
@@ -914,6 +882,8 @@ struct DockMenuItems: View {
         }
         Menu("Add to Dock") {
             Menu("Widget") {
+                Button("Open Widget Gallery…") { WidgetGalleryWindow.shared.show(dock: dockID) }
+                Divider()
                 ForEach(WidgetKind.categories, id: \.self) { cat in
                     Section(cat) {
                         ForEach(WidgetKind.allCases.filter { $0.category == cat }) { w in

@@ -1040,6 +1040,9 @@ private struct DEPalette: View {
                     Button { AppDelegate.shared.pickAndAdd(dock: dockID) } label: {
                         Label("Add App or Folder…", systemImage: "app.badge.plus")
                     }
+                    Button { WidgetGalleryWindow.shared.show(dock: dockID) } label: {
+                        Label("Widget Gallery…", systemImage: "square.grid.2x2")
+                    }
                     Spacer(minLength: 8)
                     Text("Drag into the Dock or click to add")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)

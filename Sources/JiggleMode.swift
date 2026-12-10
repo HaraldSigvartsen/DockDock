@@ -314,15 +314,11 @@ struct JiggleToolbar: View {
         let vertical = state.geo.vertical
         let stack = vertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         stack {
-            Button { state.togglePopover("jiggle-add") } label: {
+            Button { WidgetGalleryWindow.shared.show(dock: state.dockID) } label: {
                 toolLabel("Add", symbol: "plus", compact: vertical)
             }
             .buttonStyle(.plain)
             .help("Add a widget, app or folder")
-            .popover(isPresented: state.popoverBinding("jiggle-add"), arrowEdge: settings.edge.away) {
-                AddPanel(dockID: state.dockID) { state.openPopover = nil }
-                    .appLocaleEnvironment()
-            }
 
             Menu {
                 ForEach(Theme.presets + store.settings.customThemes) { t in
