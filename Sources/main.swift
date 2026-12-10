@@ -180,6 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.informativeText = problem + " Changes you make now will be lost when DockDock quits. DockDock keeps trying; free up some space or fix the folder and it saves by itself."
         NSApp.activate(ignoringOtherApps: true)
         a.runModal()
+    /// dockdock:// links (URLCommands.swift).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        DockURLHandler.handle(urls)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -206,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Profile hotkeys act on the dock under the cursor, otherwise on the first dock that may switch profile.
-    private func profileTarget() -> UUID? {
+    func profileTarget() -> UUID? {
         if let c = dock(under: NSEvent.mouseLocation), c.dock.allowProfileSwitch { return c.dockID }
         return orderedControllers.first { $0.dock.allowProfileSwitch }?.dockID
     }
@@ -474,6 +477,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         diag.submenu = diagMenu
         menu.addItem(diag)
 
+        let copyDiag = NSMenuItem(title: "Copy Diagnostics", action: #selector(copyDiagnosticsAction), keyEquivalent: "")
+        copyDiag.target = self
+        menu.addItem(copyDiag)
+
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         update.target = self
         menu.addItem(update)
@@ -571,6 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.updateDock(id) { $0.enabled = !on }
     }
     @objc func copyClearanceReportAction() { WindowClearance.shared.copyReport() }
+    @MainActor @objc private func copyDiagnosticsAction() { AppDiagnostics.copy() }
     @objc func checkForUpdatesAction() { Task { await Updater.shared.check(userInitiated: true) } }
 
     @objc private func openSettingsAction() { openSettings() }

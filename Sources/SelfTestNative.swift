@@ -7,6 +7,62 @@ enum SelfTestNative {
     static func run(_ check: (Bool, String) -> Void) {
         layout(check)
         dockBehaviour(check)
+        links(check)
+        minimised(check)
+    }
+
+    private static func minimised(_ check: (Bool, String) -> Void) {
+        func w(_ id: String, _ title: String, _ min: Bool) -> WPWindow {
+            WPWindow(id: id, windowID: 0, title: title, minimized: min, frame: .zero, ax: nil)
+        }
+        let list = MinimisedList.build([
+            (pid: 20, name: "Safari", windows: [w("a", "Docs", true), w("b", "Open one", false), w("c", "Mail", true)]),
+            (pid: 10, name: "Calculator", windows: [w("d", "Calculator", true)]),
+            (pid: 30, name: "TextEdit", windows: [w("e", "Untitled", false)]),
+        ])
+        check(list.map(\.window.title) == ["Calculator", "Docs", "Mail"] && list.map(\.pid) == [10, 20, 20] && Set(list.map(\.id)).count == 3
+              && MinimisedList.build([]).isEmpty,
+              "the Minimised widget lists only minimised windows, grouped by app A to Z, with unique ids")
+        check(WidgetRegistry.spec("minimised")?.hasPopover == true && WidgetRegistry.has("minimised")
+              && WidgetRegistry.hasMenu("minimised"),
+              "the Minimised Windows widget is registered with a popover and a menu")
+    }
+
+    private static func links(_ check: (Bool, String) -> Void) {
+        func p(_ s: String) -> DockURLCommand? { URL(string: s).flatMap(DockURL.parse) }
+        check(p("dockdock://profile/Work") == .profile(.name("Work"), dock: nil)
+              && p("dockdock://profile/Work%20Evening") == .profile(.name("Work Evening"), dock: nil)
+              && p("dockdock://profile/2") == .profile(.number(2), dock: nil)
+              && p("dockdock://profile/next?dock=Left") == .profile(.next, dock: "Left")
+              && p("DockDock://Profile/Prev") == .profile(.previous, dock: nil)
+              && p("dockdock://toggle") == .toggleDocks,
+              "dockdock:// links: profile by name, number, next or previous (for one dock or the default), and toggle")
+        check(p("dockdock://profile") == nil && p("dockdock://profile/") == nil && p("dockdock://profile/0") != .profile(.number(0), dock: nil)
+              && p("dockdock://quit") == nil && p("dockdock://settings") == nil && p("https://example.com/profile/Work") == nil
+              && p("dockdock://profile/" + String(repeating: "x", count: 80)) == nil,
+              "dockdock:// links reach nothing but profile and toggle: other hosts, other schemes and silly input are ignored")
+        let names = ["Work", "Focus", "2024"]
+        check(DockURL.profileIndex(.name("focus"), names: names, current: 0) == 1
+              && DockURL.profileIndex(.name("2024"), names: names, current: 0) == 2
+              && DockURL.profileIndex(.number(3), names: names, current: 0) == 2
+              && DockURL.profileIndex(.number(4), names: names, current: 0) == nil
+              && DockURL.profileIndex(.next, names: names, current: 2) == 0
+              && DockURL.profileIndex(.previous, names: names, current: 0) == 2
+              && DockURL.profileIndex(.name("nope"), names: names, current: 0) == nil
+              && DockURL.profileIndex(.next, names: [], current: 0) == nil,
+              "a link's profile reference resolves by name (any case), 1-based number, and wraps for next and previous")
+        check(DockSettings().allowURLCommands && SettingsCatalog.keys[.general]?.contains("allowURLCommands") == true
+              && (try? JSONDecoder().decode(DockSettings.self, from: Data("{}".utf8)))?.allowURLCommands == true,
+              "dockdock:// links are allowed by default, have a Settings home and survive old configs")
+        let plist = Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]]
+        let schemes = plist?.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } ?? []
+        check(schemes.contains("dockdock"), "the app registers the dockdock:// scheme in its Info.plist")
+
+        let text = AppDiagnostics.report(includeLog: false)
+        check(text.hasPrefix("DockDock diagnostics") && text.contains("Accessibility:") && text.contains("DOCKS (")
+              && text.contains("modifierClicks: true") && !text.contains(NSHomeDirectory())
+              && AppDiagnostics.redact("/Users/\(NSUserName())/Library/x " + NSHomeDirectory()).contains("~"),
+              "the diagnostics report lists versions, permissions, docks and every setting, and never the home folder")
     }
 
     private static func dockBehaviour(_ check: (Bool, String) -> Void) {

@@ -16,7 +16,7 @@ enum SettingsCatalog {
         .theme: ["theme", "indicatorStyle", "customThemes"],
         .general: ["clickActiveToHide", "dragOutToRemove", "showProfileSwitcher", "scrollToSwitchProfile",
                    "replaceSystemDock", "showMenuBarIcon", "showBadges", "peekOnBadge", "showDocksInFullScreen", "windowPreviews",
-                   "windowPreviewDelay", "windowLayout", "modifierClicks", "hideFromScreenSharing", "appMenu"],
+                   "windowPreviewDelay", "windowLayout", "modifierClicks", "hideFromScreenSharing", "allowURLCommands", "appMenu"],
         .shortcuts: ["hotkeysEnabled", "keyboardAccess", "keyboardShortcut"],
         .about: [],
     ]

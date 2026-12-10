@@ -1215,7 +1215,10 @@ struct GeneralPage: View {
                           isOn: store.binding(\.modifierClicks))
                 ToggleRow(title: "Hide Docks from screen sharing",
                           info: "Keeps the Docks and their previews out of screen sharing, recordings and screenshots.",
-                          last: true, isOn: store.binding(\.hideFromScreenSharing))
+                          isOn: store.binding(\.hideFromScreenSharing))
+                ToggleRow(title: "Allow dockdock:// links",
+                          info: "Switch Profile or show and hide the Docks from Shortcuts, a Focus automation or a script: open dockdock://profile/Work or dockdock://toggle.",
+                          last: true, isOn: store.binding(\.allowURLCommands))
             }
 
             Card(title: "Notifications & previews") {

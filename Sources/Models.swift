@@ -601,6 +601,8 @@ struct DockSettings: Codable, Equatable {
     var modifierClicks: Bool = true
     /// Keeps the docks and their previews out of screen sharing, recordings and screenshots (NSWindow.sharingType).
     var hideFromScreenSharing: Bool = false
+    /// dockdock://profile/<name> and dockdock://toggle from Shortcuts, Focus automations and scripts (URLCommands.swift).
+    var allowURLCommands: Bool = true
     /// Bumped when a release changes defaults that existing configs should pick up once.
     var uiRevision: Int = DockSettings.currentRevision
     static let currentRevision = 3
@@ -630,6 +632,7 @@ struct DockSettings: Codable, Equatable {
         windowLayout = v(.windowLayout, d.windowLayout)
         modifierClicks = v(.modifierClicks, d.modifierClicks)
         hideFromScreenSharing = v(.hideFromScreenSharing, d.hideFromScreenSharing)
+        allowURLCommands = v(.allowURLCommands, d.allowURLCommands)
         uiRevision = v(.uiRevision, 0)
     }
 }

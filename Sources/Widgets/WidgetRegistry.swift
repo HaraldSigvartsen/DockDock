@@ -61,6 +61,8 @@ enum WidgetRegistry {
         WidgetSpec(raw: "snippets", title: "Snippets", symbol: "text.quote", category: "Productivity", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "qrCode", title: "QR Code", symbol: "qrcode", category: "Files & Content", hasPopover: true, hoverLabel: true),
         WidgetSpec(raw: "speedTest", title: "Internet Speed", symbol: "gauge.with.dots.needle.67percent", category: "Mac", widthFactor: SpeedTestWidget.widthFactor),
+        // Windows (MinimisedWidget.swift)
+        WidgetSpec(raw: "minimised", title: "Minimised Windows", symbol: "dock.arrow.down.rectangle", category: "Controls", hasPopover: true, hoverLabel: true),
     ] + NewWidgets.specs   // NewWidgets*.swift
 
     private static let byRaw: [String: WidgetSpec] = Dictionary(specs.map { ($0.raw, $0) }, uniquingKeysWith: { first, _ in first })   // a duplicate raw name must not trap at launch
@@ -106,6 +108,7 @@ enum WidgetRegistry {
         case "snippets": SnippetsWidget(ctx: ctx)
         case "qrCode": QRCodeWidget(ctx: ctx)
         case "speedTest": SpeedTestWidget(ctx: ctx)
+        case "minimised": MinimisedWidget(ctx: ctx)
         default: NewWidgets.view(raw, ctx: ctx)
         }
     }
@@ -145,6 +148,7 @@ enum WidgetRegistry {
         case "calculator": CalculatorWidgetMenu(ctx: ctx)
         case "snippets": SnippetsWidgetMenu(ctx: ctx)
         case "speedTest": SpeedTestWidgetMenu(ctx: ctx)
+        case "minimised": MinimisedWidgetMenu(ctx: ctx)
         default: NewWidgets.menu(raw, ctx: ctx)
         }
     }
@@ -178,6 +182,7 @@ enum WidgetRegistry {
         case "calculator": CalculatorWidgetPopover(ctx: ctx)
         case "snippets": SnippetsWidgetPopover(ctx: ctx)
         case "qrCode": QRCodeWidgetPopover(ctx: ctx)
+        case "minimised": MinimisedWidgetPopover(ctx: ctx)
         default: NewWidgets.popover(raw, ctx: ctx)
         }
     }
