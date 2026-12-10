@@ -1177,9 +1177,12 @@ struct GeneralPage: View {
                           info: "Hover over an open app to see its windows. Thumbnails need Screen Recording.",
                           isOn: store.binding(\.windowPreviews))
                 SliderRow(title: "Preview delay", value: store.binding(\.windowPreviewDelay), range: 0.3...3, step: 0.1,
-                          format: { String(format: "%.1f s", $0) }, last: true)
+                          format: { String(format: "%.1f s", $0) })
                     .disabled(!store.settings.windowPreviews)
                     .opacity(store.settings.windowPreviews ? 1 : 0.5)
+                ToggleRow(title: "Move & Resize windows",
+                          info: "Halves, quarters, Fill and Center for an app’s window, from its right-click menu and its previews, inside the space your Docks leave free. Needs Accessibility.",
+                          last: true, isOn: store.binding(\.windowLayout))
             }
 
             Card(title: "App context menu", accessory: {

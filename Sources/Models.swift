@@ -562,6 +562,9 @@ struct DockSettings: Codable, Equatable {
     var windowPreviews: Bool = true
     /// Seconds of hovering before the window preview appears.
     var windowPreviewDelay: Double = 1.0
+    /// "Move & Resize" for a running app's windows (halves, quarters, fill, center) from its right-click menu and its
+    /// window previews, inside the area the docks leave free (WindowLayout.swift). Needs Accessibility.
+    var windowLayout: Bool = true
     /// Bumped when a release changes defaults that existing configs should pick up once.
     var uiRevision: Int = DockSettings.currentRevision
     static let currentRevision = 3
@@ -588,6 +591,7 @@ struct DockSettings: Codable, Equatable {
         appMenu = v(.appMenu, d.appMenu)
         windowPreviews = v(.windowPreviews, d.windowPreviews)
         windowPreviewDelay = v(.windowPreviewDelay, d.windowPreviewDelay)
+        windowLayout = v(.windowLayout, d.windowLayout)
         uiRevision = v(.uiRevision, 0)
     }
 }
