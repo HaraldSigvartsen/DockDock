@@ -25,7 +25,7 @@ Effort: S under an hour, M a few hours, L a day. Fit: how well it sits with our 
 | 4 | **Minimised windows next to the divider**, click to restore, live mini thumbnail | L | high | not built; design below |
 | 5 | **Spring-loaded folders**: hover a drag over a folder and it opens | M | medium | reasoned, see audit |
 | 6 | **Dimmed icons for hidden apps** (`show-hidden`) | S | low-medium | reasoned; needs a published hidden set so it stays idle |
-| 7 | **Reduce Motion / Reduce Transparency / Increase Contrast** honoured by the dock itself | M | high for accessibility, quiet otherwise | not built; Stacks already honours Reduce Motion |
+| 7 | **Reduce Motion / Increase Contrast** honoured by the dock itself (Reduce Transparency mostly comes free: the blur is an `NSVisualEffectView`) | M | high for accessibility, quiet otherwise | partly: the poof and Stacks honour Reduce Motion; the magnification and show/hide animations do not yet |
 | 8 | **Recent apps section** (`show-recents`, `recent-apps` key) after the divider | M | medium | not built |
 | 9 | **Apps grid** as the Launchpad replacement (macOS 26 removed Launchpad): /Applications as a stack with search | M | high for 3.x | not built; stacks already draw a grid |
 | 10 | **Stage Manager awareness**: a left dock must not sit under its recent-apps strip | S-M | medium | not built; geometry agent's area |

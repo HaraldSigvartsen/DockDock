@@ -46,7 +46,7 @@ no telemetry and permissions only when a feature needs them.
 | **Folders** | Colour (11 presets, custom), custom icon, in-dock gallery with search, sort, file-type filters, breadcrumb | Stacks fan/grid/list, sort, Open in Finder | Gap: folder colours (S-M); their gallery search is the widget agent's kind of work |
 | **Spaces and separators** | A spacer item and dividers in the dock | one divider | Gap, S |
 | **Styles** | Light Glass, Dark Glass, Liquid Glass (macOS 26+), White, Black, Transparent with a separate widget surface; 150+ wallpapers via a partner site; wallpaper cycling | Liquid Glass, Midnight, Neon, Fjord, Sunset, Paper … and a **theme editor** with export/import | We win: user-made themes are an area they do not have |
-| **Reduce transparency** | A switch that swaps blur for solid fills; automatic when macOS Reduce Transparency is on | not honoured | Gap, S-M, and an accessibility point we claim in VISION |
+| **Reduce transparency** | A switch that swaps blur for solid fills; automatic when macOS Reduce Transparency is on | The dock's blur is an `NSVisualEffectView`, which macOS turns opaque by itself when Reduce Transparency is on; our own tints and glows on top are not adjusted, and there is no switch for people who want solid fills without the system setting *(not verified by eye)* | Small gap, S: a theme-level "solid background" switch, plus checking the tints with the system setting on |
 | **App appearance** | Auto / Light / Dark for their own windows | follows the system | fine |
 | **Fit** | Adapt Size (shrink icons before scrolling) or Scroll | scroll | Gap, S |
 | **Hide/show shortcut** | ⌃⌥⌘D | ⌃⌥⌘D | Same |
@@ -113,7 +113,7 @@ claims. For us: README and CHANGELOG already carry it; a GitHub Discussions "Ide
 | 4 | Profile triggers: `dockdock://profile/<name>` for Shortcuts, Focus automations, scripts | high for power users | M | see audit doc |
 | 5 | General "Copy Diagnostics" (redacted) | medium, big for support | S-M | see audit doc |
 | 6 | One-click "Reset layout" in the menu bar menu | medium | S | see audit doc |
-| 7 | Reduce Transparency / Increase Contrast honoured | medium | S-M | no |
+| 7 | Solid-background switch and an Increase Contrast pass over the tints (the blur already follows Reduce Transparency) | medium | S-M | no |
 | 8 | Preview only while holding ⌥/⌘/⌃ | low-medium | S | no |
 | 9 | Click restores minimised windows; apps with no window on this desktop open one | medium | S-M, live-only | no |
 | 10 | Export/import a dock or profile as a file, backups with preview | medium | M | no (ROADMAP Later) |
