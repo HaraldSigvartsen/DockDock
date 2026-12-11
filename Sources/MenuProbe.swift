@@ -28,6 +28,7 @@ enum MenuProbe {
         if let j = args.firstIndex(of: "--item"), j + 1 < args.count { itemPick = Int(args[j + 1]) }
         holdOption = args.contains("--option")
         postViaQueue = args.contains("--queue")
+        if let j = args.firstIndex(of: "--bias"), j + 1 < args.count { DockMenuPlacement.probeBias = CGFloat(Double(args[j + 1]) ?? 0) }
         if args.contains("--allitems") { Store.shared.settings.appMenu = AppMenuItem.allCases }
         DockMenuPlacement.settleEnabled = !args.contains("--no-settle")
         if args.contains("--sweep") {
@@ -154,12 +155,13 @@ enum MenuProbe {
     @MainActor private static func report(_ c: DockController, anchor: NSRect, edge: DockEdge, requested: NSPoint) {
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
         print("  NSApp.windows:")
-        var menuFrames: [NSRect] = []
+        var menuFrames: [NSRect] = [], glassVisible: [NSRect] = []
         for w in NSApp.windows where w.isVisible {
             let n = String(describing: type(of: w))
             let cv = w.contentView
             print("    \(n) #\(w.windowNumber) level \(w.level.rawValue) frame \(NSStringFromRect(w.frame)) content \(cv.map { NSStringFromRect($0.frame) } ?? "-") layoutRect \(NSStringFromRect(w.contentLayoutRect)) shadow \(w.hasShadow)")
             if n.contains("PopupMenuWindow") { menuFrames.append(w.frame) }
+            if n.contains("GlassEffectWindow"), let c = cv { glassVisible.append(NSRect(x: w.frame.minX + c.frame.minX, y: w.frame.minY + c.frame.minY, width: c.frame.width, height: c.frame.height)) }
         }
         print("  CGWindowList (ours, converted to bottom-left origin):")
         let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
@@ -169,7 +171,8 @@ enum MenuProbe {
             print("    #\(w[kCGWindowNumber as String] ?? "?") layer \(w[kCGWindowLayer as String] ?? "?") \(NSStringFromRect(r)) alpha \(w[kCGWindowAlpha as String] ?? "?")")
         }
         // Gap between the menu's lowest/highest edge and the anchor, from the window frame.
-        if let f = menuFrames.max(by: { $0.height < $1.height }) {
+        print("  visible menu rect (glass content) \(glassVisible.map { NSStringFromRect($0) }), popup frame \(menuFrames.map { NSStringFromRect($0) })")
+        if let f = glassVisible.first ?? menuFrames.max(by: { $0.height < $1.height }) {
             let gapMeasured: CGFloat
             switch edge {
             case .bottom, .floating: gapMeasured = f.minY - anchor.maxY
@@ -177,7 +180,7 @@ enum MenuProbe {
             case .left: gapMeasured = f.minX - anchor.maxX
             case .right: gapMeasured = anchor.minX - f.maxX
             }
-            print("  window-frame gap to the item: \(gapMeasured) (wanted \(DockMenuPlacement.gap))")
+            print("  VISIBLE gap to the item: \(gapMeasured) (wanted \(DockMenuPlacement.gap))")
         }
         // The strip around dock + menu.
         let screen = c.panel.screen ?? NSScreen.main ?? NSScreen.screens[0]

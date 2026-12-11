@@ -1021,8 +1021,8 @@ final class DockController: NSObject {
         if let s = currentScreen {
             bounds = NSRect(x: s.frame.minX, y: s.frame.minY, width: s.frame.width, height: s.visibleFrame.maxY - s.frame.minY)
         }
-        let origin = DockMenuPlacement.origin(anchor: anchor, size: DockMenuPlacement.visibleSize(menu),
-                                              edge: dock.edge, bounds: bounds)
+        let estimate = DockMenuPlacement.visibleSize(menu)
+        let origin = DockMenuPlacement.origin(anchor: anchor, size: estimate, edge: dock.edge, bounds: bounds)
         // The dock holds still at rest while the menu is open.
         magAmount = 0
         state.mag = MagState()
@@ -1033,10 +1033,11 @@ final class DockController: NSObject {
         case .light: menu.appearance = NSAppearance(named: .aqua)
         case .dark: menu.appearance = NSAppearance(named: .darkAqua)
         }
-        DockMenuPlacement.settle(anchor: anchor, edge: dock.edge, bounds: bounds, requested: origin,
-                                 estimated: DockMenuPlacement.visibleSize(menu))
+        DockMenuPlacement.settle(anchor: anchor, edge: dock.edge, bounds: bounds, requestedTopLeft: origin, estimated: estimate)
         DockMenuPlacement.probeHook?(menu, origin, anchor)
-        menu.popUp(positioning: nil, at: origin, in: nil)
+        var point = DockMenuPlacement.popUpPoint(forTopLeft: origin)
+        point.y += DockMenuPlacement.probeBias
+        menu.popUp(positioning: nil, at: point, in: nil)
         state.menuOpen = false
         return true
     }
