@@ -49,6 +49,8 @@ If you are on 2.2 or 2.3, DockDock offers the update itself: choose **Check for 
 
 ## Unreleased
 
+- **Settings says when "Keep windows above the Dock" is not active.** The setting only works while the Dock stays on screen, and a new Dock starts as Auto-hide, so windows from Loop, Outlook pop-ups and others still went behind it. The row now says so and has an **Always visible** button.
+
 ## 3.0 in detail
 
 - **Right-click menu stays quick on a hung app.** Move & Resize reuses the window list the menu already read and stops at the first "can't complete" answer instead of asking three more times (up to 1.8 s on the main thread). Also: weather readings (live or saved) are clamped to ±100 so a damaged value can't crash launch; the CPU meter can't underflow when a tick counter wraps; `dockdock://profile/…?dock=` respects a dock's "allow profile switching" setting and `dockdock://toggle` is limited to once a second; focusing a window from the menu or previews waits at most 0.6 s on a hung app.
