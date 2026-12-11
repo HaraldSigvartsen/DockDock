@@ -180,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.informativeText = problem + " Changes you make now will be lost when DockDock quits. DockDock keeps trying; free up some space or fix the folder and it saves by itself."
         NSApp.activate(ignoringOtherApps: true)
         a.runModal()
+    }
+
     /// dockdock:// links (URLCommands.swift).
     func application(_ application: NSApplication, open urls: [URL]) {
         DockURLHandler.handle(urls)
