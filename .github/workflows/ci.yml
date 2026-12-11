@@ -1,0 +1,45 @@
+# Builds DockDock and runs the self-test's logic checks on every push and pull request. It publishes nothing: no
+# release, no artifact upload to a release, no tag, no secrets. The idle-budget (timing) checks and the checks that
+# need a real display are skipped on a runner (the app prints the list at the start of the log) and run on developer Macs
+# through Tools/selftest.sh.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          swift --version
+
+      # build.sh stops at the first error, signs ad hoc (there is no local signing certificate on a runner) and
+      # builds for Apple silicon, the only architecture DockDock supports.
+      - name: Build
+        run: ./build.sh
+
+      - name: Binary is arm64 and the bundle verifies
+        run: |
+          lipo -archs build/DockDock.app/Contents/MacOS/DockDock | grep -qx arm64
+          codesign --verify --deep --strict --verbose=2 build/DockDock.app
+          plutil -lint build/DockDock.app/Contents/Info.plist
+
+      - name: Self-test (logic checks; timing and display checks skipped)
+        run: Tools/selftest.sh build/DockDock.app

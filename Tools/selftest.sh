@@ -25,6 +25,15 @@ run_pass() {   # $1 = group
 echo "== logic checks =="
 run_pass logic
 
+if [ "$CI" = "true" ]; then
+  echo "== timing checks: skipped on CI (the app lists what else it skips) =="
+  fail=$(grep -c '^FAIL ' "$LOG"); ok=$(grep -c '^ok ' "$LOG"); skip=$(grep -c '^skip ' "$LOG")
+  [ "$fail" -gt 0 ] && { echo "FAILED checks:"; grep '^FAIL ' "$LOG" | sed 's/^/  /'; }
+  if [ "$rc" -eq 0 ] && [ "$fail" -eq 0 ] && grep -q '^selftest: PASS' "$LOG"; then
+    echo "selftest: PASS on CI, logic checks only ($ok ok, $fail failed, $skip skipped, $(( $(date +%s) - START ))s)"; exit 0
+  fi
+  echo "selftest: FAIL on CI ($ok ok, $fail failed, $skip skipped)"; exit 1
+fi
 echo "== timing checks (waiting for the machine-wide lock) =="
 while ! mkdir "$LOCK" 2>/dev/null; do
   # A lock older than 15 minutes belongs to a dead run.

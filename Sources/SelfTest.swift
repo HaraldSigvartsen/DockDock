@@ -22,7 +22,13 @@ enum SelfTest {
         /// A locked screen stops the docks' frame loop, so checks about what a dock shows can't pass. They're
         /// reported as skipped instead of failed: run the self-test again with the screen unlocked.
         let screenLocked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
-        if screenLocked { print("note  screen is locked: checks that need the docks to draw are skipped") }
+            || SelfTestPerf.isCI
+        if SelfTestPerf.isCI {
+            print("note  CI: skipped on purpose (they need a real display and a quiet machine, and run on developer Macs):")
+            print("note    - idle-budget checks (SelfTestPerf: frames, CPU and wakeups of idle docks)")
+            print("note    - gallery idle check (SelfTestGallery.idle)")
+            print("note    - checks that need the docks to draw (checkLive): reported as skip if they fail")
+        } else if screenLocked { print("note  screen is locked: checks that need the docks to draw are skipped") }
         func checkLive(_ ok: Bool, _ msg: String) {
             if screenLocked && !ok { print("skip  \(msg) (screen locked)") } else { check(ok, msg) }
         }

@@ -40,7 +40,7 @@ enum WindowShot {
         w.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.maxY - w.frame.height - 20))
         NSApp.setActivationPolicy(.regular)   // an accessory app can't be the active one
         NSApp.activate(ignoringOtherApps: true)
-        NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         w.makeKeyAndOrderFront(nil)
         spin(1.0)
         for n in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] { NotificationCenter.default.post(name: n, object: w) }

@@ -1,5 +1,5 @@
 #!/bin/zsh
-set -e
+set -eu -o pipefail
 cd "$(dirname "$0")"
 APP=build/DockDock.app
 rm -rf build && mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
@@ -22,4 +22,8 @@ if [[ -f "$KC" && -f "$HOME/.dockdock-signing/keychain-password" ]]; then
 else
   codesign --force --deep --sign - $APP
 fi
+# Fail loudly if what the Homebrew cask promises (Apple silicon, a valid bundle) isn't what was built.
+plutil -lint $APP/Contents/Info.plist >/dev/null
+[[ "$(lipo -archs $APP/Contents/MacOS/DockDock)" == "arm64" ]] || { echo "error: the binary is not arm64-only" >&2; exit 1; }
+codesign --verify --deep --strict $APP
 echo "Built $APP"

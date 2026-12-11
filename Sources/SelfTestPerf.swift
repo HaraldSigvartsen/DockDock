@@ -37,7 +37,13 @@ enum SelfTestPerf {
     /// `--selftest-group=logic|timing`: Tools/selftest.sh runs the timing checks (this file and the gallery's idle check)
     /// on their own, under the machine-wide lock, and everything else outside it. Without the flag everything runs.
     enum Group { case all, logic, timing }
+    /// CI (`CI=true`, as on GitHub Actions, or `--selftest-ci`): a runner has no real display, GPU or quiet CPU, so the
+    /// timing group is skipped (not deleted: it runs on every developer Mac), and checks that need the docks to draw
+    /// are reported as `skip` instead of `FAIL`, exactly as when the screen is locked. The log lists what is skipped.
+    static let isCI: Bool = ProcessInfo.processInfo.environment["CI"] == "true" || CommandLine.arguments.contains("--selftest-ci")
+
     static let group: Group = {
+        if isCI { return .logic }
         if CommandLine.arguments.contains("--selftest-group=logic") { return .logic }
         if CommandLine.arguments.contains("--selftest-group=timing") { return .timing }
         return .all

@@ -69,7 +69,7 @@ enum ReadmeArt {
         func next() {
             guard !steps.isEmpty else { print("snapshot-readme: wrote \(out.path)"); exit(0) }
             steps.removeFirst()()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: next)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { next() } }
         }
         // Hero: the three docks on a desktop, the main dock magnified over Music.
         steps.append { MainActor.assumeIsolated { hero(app, demo, out) } }
@@ -110,7 +110,7 @@ enum ReadmeArt {
             }
         }
         steps.append { MainActor.assumeIsolated { previews(app, demo, out) } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: next)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { next() } }
     }
 
     // MARK: Demo setup
