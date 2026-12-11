@@ -21,6 +21,7 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-1f2937?style=flat-square&logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple%20silicon-arm64-1f2937?style=flat-square" alt="Apple silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/HaraldSigvartsen/DockDock/actions/workflows/ci.yml"><img src="https://github.com/HaraldSigvartsen/DockDock/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center">
@@ -33,6 +34,8 @@
   <a href="#widgets">Widgets</a> ·
   <a href="#themes">Themes</a> ·
   <a href="#install">Install</a> ·
+  <a href="#permissions">Permissions</a> ·
+  <a href="#privacy">Privacy</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="#how-it-compares">Compare</a>
 </p>
@@ -47,7 +50,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>It does more</h3>
-      Run several docks at once. Fill them with apps, folders and more than 70 live widgets.
+      Run several docks at once. Fill them with apps, folders and 96 live widgets.
     </td>
     <td width="33%" valign="top">
       <h3>It stays out of the way</h3>
@@ -61,8 +64,8 @@
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h3>Widgets</h3>
-      Clocks, calendars, Now Playing, battery, CPU and RAM, to-dos, timers and more. They live in the dock and many open a popover when you click them.
+      <h3>96 widgets</h3>
+      Clocks, calendars, weather, Now Playing, battery, CPU and RAM, to-dos, timers and more. Many animate, and many open a popover when you click them. Add them from a searchable gallery.
     </td>
     <td width="33%" valign="top">
       <h3>Themes</h3>
@@ -79,8 +82,8 @@
       Hover a running app to see its windows. Click one to bring it forward. With Screen Recording allowed, each card shows a thumbnail.
     </td>
     <td width="33%" valign="top">
-      <h3>macOS-style menus</h3>
-      Right-click an icon and the menu opens just above it. Windows, Options, Hide and Quit. Hold <kbd>⌥</kbd> for Hide Others and Force Quit.
+      <h3>Windows stay above the dock</h3>
+      While a dock is always visible, windows stop at its edge instead of hiding behind it. Move &amp; Resize tiles a window from the right-click menu.
     </td>
     <td width="33%" valign="top">
       <h3>Updates itself</h3>
@@ -96,15 +99,26 @@
 
 | | |
 | --- | --- |
+| **Widget gallery** | A window with search, categories, a "New" list and a live preview of each widget on a backdrop in your dock's theme. Add one with a click, or drag it onto a dock or into Settings → Content. |
+| **Animated widgets** | Clock digits roll over, the weather draws moving sun rays, clouds, rain and snow, Now Playing shows equaliser bars, a charging battery shimmers. Nothing moves while a dock is hidden or when Reduce Motion is on. |
+| **Theme editor** | Make a theme with a live preview over a light, dark or colourful desktop. Export it as a `.dockdocktheme` file and import other people's. |
+| **Move & Resize** | Right-click a running app ▸ Move & Resize: Left, Right, Top, Bottom, the four quarters, Fill, Center and Return to Previous Size. Window previews have the same layout buttons. Needs Accessibility. |
+| **Modifier clicks** | <kbd>⌘</kbd>-click shows an app in Finder, <kbd>⌥</kbd>-click switches and hides the app you came from, <kbd>⌘⌥</kbd>-click hides the others. Drag an item out of the dock for the macOS poof. |
+| **Recents** | Right-click a running app to see its recent documents. |
+| **`dockdock://` links** | `open dockdock://profile/Work`, `dockdock://profile/next` or `dockdock://toggle` from Shortcuts, a Focus automation or a script. No permission needed, and nothing else can be reached this way. Off in Settings → General. |
+| **Hide from screen sharing** | Optional. Keeps the docks, previews and stacks out of screen shares, recordings and screenshots. |
 | **Profiles** | Switch what a dock shows (Work, Focus, Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
 | **Magnification** | Choose a wave, zoom or lift effect and set its width and speed. The dock grows around a fixed centre, so it never slides away from your pointer. |
 | **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock. Or use the Content page and the map on the Docks page in Settings. |
 | **Windows stay clear** | While a dock is always visible at a screen edge, no ordinary window rests behind it: maximised and snapped windows end just before it, new, restored or dragged windows are slid up out of it. A dock that only shows on hover leaves the whole screen to your windows. |
-| **Full screen** | A display showing a full-screen app (native, Split View, a game or video player's own full screen) has no dock at all. Turn on Show Docks in full screen to let it slide in when the pointer rests at the edge. |
+| **Full screen aware** | A display showing a full-screen app (native, Split View, a game or video player's own full screen) has no dock at all. Turn on Show Docks in full screen to let it slide in when the pointer rests at the edge. |
 | **Folders as stacks** | A folder opens as a fan (bottom dock), a grid or a list, or Automatic. Sort by name, date or kind. Each folder remembers its own choices. |
 | **Keyboard access** | <kbd>⌃⌥D</kbd> puts the keyboard on a dock. Arrows move along it, <kbd>Return</kbd> opens, <kbd>↑</kbd> opens the menu, and typing a name jumps to it. The shortcut can be changed in Settings. |
 | **Hide when a window covers it** | A visibility mode per dock. The dock stays up until a window reaches it, then slides away and comes back after the window has moved off. |
+| **Window previews** | Hover a running app to see its windows. Close or minimise one from its card, or middle-click to close. Minimised windows are listed, dimmed. |
 | **Badges** | Badges from your apps show up on their icons. |
+| **Get set up** | The first launch opens a short checklist of what each permission unlocks and what works without it. |
+| **Copy Diagnostics** | A redacted report for bug reports, put on your clipboard only: versions, permissions, settings, DockDock's own recent log. No app names, window titles or file names. |
 | **Replace the macOS Dock** | Optional. DockDock hides the macOS Dock (auto-hide, no bouncing, smallest size, so only a sliver shows in Mission Control) and brings everything back when you turn the option off or quit, and a tiny idle helper puts it back a few seconds after a crash or force quit. |
 
 </details>
@@ -115,7 +129,7 @@
   <img src="docs/images/widgets.jpg" alt="Three rows of DockDock widgets: clocks, a month calendar, time zones and sun times; Now Playing, battery, CPU and RAM, storage, uptime, volume and dark mode; Pomodoro, timer, stopwatch, water, to-do, calculator and day progress" width="100%">
 </p>
 
-Click the **+** at the end of a dock (or **Open Widget Gallery…** in the menu bar icon, or right-click a dock ▸ Add to Dock ▸ Widget) to open the widget gallery: search, browse by category or what's new, see each widget as it will look on your dock, and add it with a click. You can also add widgets from Settings → Content.
+Click the **+** at the end of a dock (or **Open Widget Gallery…** in the menu bar icon, or right-click a dock ▸ Add to Dock ▸ Widget) to open the widget gallery: search, browse by category or what's new, see each widget as it will look on your dock, and add it with a click. Widgets that need a permission say so and ask when you click them. You can also add widgets from Settings → Content.
 
 <details>
 <summary><b>All widgets</b></summary>
@@ -124,11 +138,11 @@ Click the **+** at the end of a dock (or **Open Widget Gallery…** in the menu 
 
 | | Widgets |
 | --- | --- |
-| **Time and calendar** | Clock · Analog Clock · Flip Clock · World Clock · Time Zones · Date · Month Calendar · Next Meeting · Weather · Sun Times · Week Number · Moon Phase · Timer · Countdown · Progress |
-| **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Dice & Coin · Generators · Quote of the Day · Mac Tips · Counter · Eye Break · Crypto Ticker |
-| **Controls** | Volume · Dark Mode · Keep Awake · Hidden Files · Desktop Icons · VPN · Sleep & Screen Saver · Focus · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions |
-| **Mac** | Now Playing · Battery · Battery Health · CPU & RAM · CPU Cores · Memory · Thermal State · Top Processes · Storage · Volumes · Network · Wi-Fi · Local IP · Time Machine · About This Mac · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
-| **Files and content** | Trash · Clipboard · File Shelf · Recent File · Text Tools · Emoji · Converter · QR Code |
+| **Time and calendar** | Clock · Analog Clock · Flip Clock · Ring Clock · Pixel Clock · Overlap Clock · Binary Clock · World Clock · Time Zones · Date · Month Calendar · Agenda · Week Strip · Next Meeting · Weather · Forecast · Wind · Sun Times · Week Number · Moon Phase · Year Dots · Timer · Countdown · Progress |
+| **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Dice & Coin · Generators · Quote of the Day · Mac Tips · Counter · Eye Break · Habit Tracker · Breathe · Posture · Metronome · Soundscape · Crypto Ticker |
+| **Controls** | Volume · Dark Mode · Keep Awake · Hidden Files · Desktop Icons · VPN · Sleep & Screen Saver · Focus · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions · Minimised Windows |
+| **Mac** | Now Playing · Battery · Battery Health · CPU & RAM · CPU Cores · CPU Graph · Memory · Memory Graph · Thermal State · Top Processes · Storage · Volumes · Network · Network Graph · Wi-Fi · Local IP · Time Machine · About This Mac · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
+| **Files and content** | Trash · Clipboard · File Shelf · Recent File · Text Tools · Emoji · Converter · QR Code · Quick Search |
 | **Work and AI** | Outlook (unread mail, and the week's meetings in its popover) · AI Agents (your AI apps in one tile) · Ask AI |
 
 </details>
@@ -149,6 +163,7 @@ The rule behind DockDock: copy what the Dock does first, then add something on t
 - Docks hide in full screen and slide back when you rest the pointer at the edge.
 - Magnification keeps its centre where your pointer is.
 - Maximised and snapped windows stop before an always-visible dock.
+- Modifier clicks, the poof and Recents work the way they do on the macOS Dock.
 - The macOS Dock comes back when you quit DockDock or turn the option off.
 
 <p align="center">
@@ -165,35 +180,52 @@ With [Homebrew](https://brew.sh):
 brew install --cask haraldsigvartsen/dockdock/dockdock
 ```
 
+The cask clears the quarantine flag, so DockDock opens without a prompt.
+
 Or download it:
 
 1. Get `DockDock-<version>.zip` from the [latest release](https://github.com/HaraldSigvartsen/DockDock/releases/latest).
 2. Unzip it and move **DockDock.app** to your Applications folder.
-3. Open it. DockDock isn't notarized by Apple, so macOS stops it the first time. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Open it once. DockDock isn't notarized by Apple, so macOS refuses the first time. Click **Done** (not "Move to Bin").
+4. Open **System Settings → Privacy & Security**, scroll to the **Security** section and click **Open Anyway** next to "DockDock was blocked to protect your Mac". Enter your password or use Touch ID, then click **Open Anyway** again. The button only shows for about an hour after step 3; if it's gone, repeat step 3.
+5. DockDock starts, and macOS doesn't ask again for this copy.
 
-You can also clear the quarantine flag in Terminal:
+Prefer Terminal? One line removes the quarantine flag on any macOS version:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/DockDock.app
 ```
 
-DockDock needs macOS 14 Sonoma or later on a Mac with Apple silicon. It updates itself (Settings → About DockDock, or **Check for Updates…** in the menu bar icon), so `brew upgrade` leaves it alone. The Homebrew cask clears the quarantine flag for you.
+On macOS 15 and later, right-click ▸ Open no longer works for apps that aren't notarized, so use one of the routes above.
+
+DockDock updates itself (Settings → About DockDock, or **Check for Updates…** in the menu bar icon). If you installed with Homebrew, `brew upgrade --cask dockdock` works too.
+
+## Requirements
+
+- macOS 14 Sonoma or later
+- A Mac with Apple silicon (there is no Intel build)
 
 ## Permissions
 
-All of them are optional. Decline any and the rest of DockDock keeps working.
+All of them are optional. Decline any and the rest of DockDock keeps working. DockDock never asks for one before you use a feature that needs it.
 
 | Permission | What it unlocks |
 | --- | --- |
-| Accessibility | Badges on app icons, the window list in previews and right-click menus, close and minimise buttons in previews, and keeping windows clear of an always-visible dock |
+| Accessibility | Badges on app icons, the window list in previews and right-click menus, close, minimise and layout buttons in previews, Move & Resize, the Minimised Windows widget, and keeping windows clear of an always-visible dock |
 | Screen Recording | Thumbnails in window previews |
-| Calendars | The Next Meeting widget and the meetings in the Outlook widget |
+| Notifications | Update alerts with an Install and Relaunch button (without it you get an alert window instead) |
+| Calendars | The Next Meeting, Agenda and Week Strip widgets and the meetings in the Outlook widget |
 | Reminders | The Reminders widget |
 | Automation (Finder, System Events, Music, Spotify) | Trash, volume, dark mode and Now Playing |
+| Full Disk Access | The Focus widget (macOS only lets apps with it read the current Focus) |
 | Desktop, Documents and Downloads folders | Showing the contents of folders you add to a dock |
 
 > [!TIP]
 > The Next Meeting and Outlook widgets read the calendars macOS knows about. Meetings the organiser cancelled are left out of Next Meeting and struck through in the Outlook agenda. To see Outlook or Exchange meetings, add the account under **System Settings → Internet Accounts** with Calendars turned on.
+
+## Privacy
+
+There is no account and no telemetry, and nothing is uploaded. DockDock's own network use is the daily update check against GitHub. A few widgets go online only while they are on a dock: Weather, Forecast, Wind and Sun Times look up your city and its weather on Open-Meteo, and Crypto Ticker asks CoinGecko for the coins you chose. Internet Speed runs macOS's own `networkQuality` tool when you start it. Settings stay in `~/Library/Application Support/DockDock`.
 
 ## FAQ
 
@@ -220,7 +252,7 @@ Yes. DockDock is open source under the MIT license.
 
 <br>
 
-There is no account and no telemetry. DockDock's own network use is the daily update check against GitHub. A few widgets fetch data when you add them, for example Weather, Crypto Ticker and Internet Speed.
+There is no account and no telemetry. DockDock's own network use is the daily update check against GitHub. A few widgets go online while they are on a dock: Weather (and Forecast, Wind and Sun Times) use Open-Meteo, and Crypto Ticker uses CoinGecko. See [Privacy](#privacy).
 
 </details>
 
@@ -279,7 +311,7 @@ Figures for other apps are third-party: they come from review and listing pages,
 | --- | --- | --- | --- | --- | --- |
 | Replaces the Dock | It is the Dock | Reports differ: a second dock beside it, or a replacement layout | No, adds to it | Yes, as a taskbar | Optional |
 | Several docks | No | Profiles, switched by swipe or hotkey | Not applicable | Multiple monitors (boringBar) | Yes, per edge and display |
-| Live widgets | No | Yes, one listing says 160+ | No | Not reported | 50+ |
+| Live widgets | No | Yes, one listing says 160+ | No | Not reported | 96 |
 | Window previews | No | Not reported | Yes | Yes | Yes |
 | Price (as reported) | Included | One-time, about $14.99 | Free | About $30 to $40 | Free |
 | Open source | No | Not reported | Yes | Not reported | Yes, MIT |
@@ -308,10 +340,10 @@ To publish a release, raise `CFBundleShortVersionString` in `Resources/Info.plis
 - `Sources/` holds the app. `Sources/Widgets/` holds the add-on widgets, registered in `Sources/Widgets/WidgetRegistry.swift`.
 - `Tools/make_icon.swift` draws the app icon during the build.
 - Settings are stored in `~/Library/Application Support/DockDock/config.json`; before DockDock rewrites a file it could only partly read (or migrates one) it keeps the original next to it as `config.json.bak-<date>`.
-- **Self-test.** Runs the dock, profile, layout and widget checks against a throwaway settings folder, prints each result and exits with 0 or 1. It never changes the macOS Dock.
+- **Self-test.** `Tools/selftest.sh` runs the dock, profile, layout, widget, settings and idle-budget checks against throwaway settings folders and ends with `selftest: PASS` or the list of failures. It never changes the macOS Dock or your own settings. GitHub Actions runs the logic checks on every push.
 
   ```bash
-  DOCKDOCK_SUPPORT_DIR="$(mktemp -d)" build/DockDock.app/Contents/MacOS/DockDock --selftest
+  ./build.sh && Tools/selftest.sh
   ```
 
 - **README images.** The pictures above are rendered by DockDock itself from a demo setup with Apple's own apps: the hero, the widget and theme galleries, and the window preview. To render them again:
@@ -320,7 +352,7 @@ To publish a release, raise `CFBundleShortVersionString` in `Resources/Info.plis
   DOCKDOCK_SUPPORT_DIR="$(mktemp -d)" build/DockDock.app/Contents/MacOS/DockDock --snapshot-readme docs/images
   ```
 
-- **Snapshots.** `--snapshot <png> [hoverFraction] [dockIndex]` renders a dock, `--snapshot-widgets <png> <kind,kind>` renders widgets and `--snapshot-settings <png> <page> [dockIndex]` renders a settings page. Settings pages come out with placeholder boxes for the native controls, so they are for checking layout, not for screenshots.
+- **Snapshots.** `--snapshot <png> [hoverFraction] [dockIndex]` renders a dock, `--snapshot-widgets <png> <kind,kind>` renders widgets, and `--snapshot-settings <png> <page>` and `--snapshot-gallery <png>` capture the real Settings and widget gallery windows from the screen (the window is on screen for a few seconds). See [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
 
 </details>
 

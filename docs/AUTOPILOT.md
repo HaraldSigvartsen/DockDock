@@ -11,8 +11,8 @@ is the rulebook every agent and every scheduled run follows. Read it fully befor
 3. Take the first unchecked item in ROADMAP.md "Now". Make a worktree: `git worktree add ../DockDock-wt/<slug> -b auto/<slug> origin/main`.
 4. Build in the worktree (`./build.sh`), implement, add checks to that feature's `Sources/SelfTest<Name>.swift`
    (or a new one called from `SelfTest.swift`; keep edits to the shared SelfTest.swift to one added line).
-5. Gate (all must pass): `./build.sh` builds; `DOCKDOCK_SUPPORT_DIR=<empty temp dir> build/DockDock.app/Contents/MacOS/DockDock --selftest`
-   prints `selftest: PASS`; nothing in the diff weakens a test or a threshold; CHANGELOG.md has a line under "Unreleased".
+5. Gate (all must pass): `./build.sh` builds; `Tools/selftest.sh` ends with `selftest: PASS`
+   (it runs the logic and timing passes in throwaway support dirs and serialises the timing pass across agents); nothing in the diff weakens a test or a threshold; CHANGELOG.md has a line under "Unreleased".
 6. Merge: rebase on `origin/main` (CHANGELOG.md and ROADMAP.md conflicts: keep both sides' lines), rerun the gate, fast-forward `main`, `git push origin main`. Tick the item in ROADMAP.md.
    If the gate fails twice, leave the branch pushed as `auto/<slug>`, write why in ROADMAP.md under the item, move on.
 7. Remove the worktree when merged. One item per run; stop after it.
@@ -24,7 +24,7 @@ is the rulebook every agent and every scheduled run follows. Read it fully befor
   TCC/Accessibility, the signing keychain or the user's `~/Library/Application Support/DockDock`. Self-tests use
   `DOCKDOCK_SUPPORT_DIR` pointing at an empty temp dir. Never synthesise mouse or keyboard events on the real session.
 - **Never** push anything except `main` and `auto/*` branches. No force pushes. No history rewrites.
-- **Never** add network calls other than the existing update check, telemetry, or anything that sends user data off the Mac.
+- **Never** add network calls other than the update check and the widget lookups listed in docs/audit/widgets.md (Weather and Sun Times, Crypto Ticker). No telemetry, nothing that sends user data off the Mac.
 - **Never** lower a test, skip one, or raise a budget to get green. Fix the code or park the item.
 - Keep macOS-first: copy the original Dock's behaviour, add our tweak on top, with an off switch (see docs/VISION.md §4).
 - Permissions are optional: a feature that needs Accessibility must degrade quietly without it.

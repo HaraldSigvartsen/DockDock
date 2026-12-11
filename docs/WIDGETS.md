@@ -12,8 +12,9 @@ toggles, clipboard, AirDrop, a file shelf) plus service tiles (GitHub, Shopify, 
 full list, so the "CoolDock" column is a best guess.
 
 **Rules for new widgets** (from [AUTOPILOT.md](AUTOPILOT.md)): optional permissions only, a clear "needs permission"
-state instead of failing, no timers or polling while the widget isn't on screen, no network calls (so no public-IP,
-stock or sports widgets until Harald decides otherwise). Pure logic gets a check in `Sources/SelfTestWidgets.swift`.
+state instead of failing, no timers or polling while the widget isn't on screen, no network calls beyond the ones in
+[audit/widgets.md](audit/widgets.md) (Open-Meteo for Weather, Forecast, Wind and Sun Times; CoinGecko for Crypto Ticker), so no public-IP,
+stock or sports widgets until Harald decides otherwise. Pure logic gets a check in `Sources/SelfTestWidgets.swift`.
 
 Effort: S under an hour, M a few hours, L a day. Status: **have** (shipped), **later**,
 **skip** (with the reason).

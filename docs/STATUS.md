@@ -2,7 +2,7 @@
 
 Date: 2026-12-10 (nightly review)
 Main: 1f56e7d
-Build: OK (./build.sh). Self-test: PASS (run with an empty DOCKDOCK_SUPPORT_DIR).
+Build: OK (./build.sh). Self-test: PASS (`Tools/selftest.sh`).
 Compiler warnings: 3 Sendable warnings (ReadmeArt.swift x2, Widgets.swift WeatherModel). All older than 24 h, none new.
 
 ## Changes in the last 24 h

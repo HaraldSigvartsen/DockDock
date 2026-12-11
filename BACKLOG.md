@@ -28,9 +28,9 @@ Shipped since round 3: 2.2 and 2.3 (see CHANGELOG.md). Ranked by how much of "fe
 ### N. Trust and quality (pillar F)
 1. ✅ Update alert shows only what's new, not the install steps (in the next release).
 2. ⬜ Developer ID signing and notarization (needs a paid Apple developer account). L
-3. ⬜ First-run permissions checklist. M
-4. ⬜ GitHub Actions: build and self-test on every push. M
-5. ⬜ Idle CPU and wakeup budget measured in the self-test, with two docks. M
+3. ✅ First-run permissions checklist. M
+4. ✅ GitHub Actions: build and self-test on every push. M
+5. ✅ Idle CPU and wakeup budget measured in the self-test, with two docks. M
 
 ### O. Decisions for Harald (see VISION.md §7)
 Free forever or paid tier · notarization · scripted widgets · taskbar mode · which pillar first.
@@ -81,13 +81,13 @@ Effort: S under an hour, M a few hours, L a day or more.
 ### F. Settings
 1. ✅ One home for every setting; General page reordered; Content page slimmed.
 2. ⬜ Search field in Settings. M
-3. ⬜ First-run checklist: permissions with a status per item (Accessibility, Screen Recording, Calendars). M
+3. ✅ First-run checklist: permissions with a status per item (Accessibility, Screen Recording, Calendars). M
 4. ⬜ Export and import a Profile or a whole setup as a file. M
 5. ⬜ Snapshot of every page in `--selftest` so layout regressions show up. M
 
 ### G. Tests and tooling
 1. ✅ Self-test skips frame-loop checks on a locked screen instead of failing.
-2. ⬜ GitHub Actions: build and self-test on a macOS runner (ad-hoc signed). M
+2. ✅ GitHub Actions: build and self-test on a macOS runner (ad-hoc signed). M
 3. ⬜ Menu placement test through a real popUp on a test panel, not only the math. M
 4. ⬜ Self-test for the updater swap with a fake release served from a local folder. M
 5. ⬜ Rename leftovers from "Havn" (`HAVN_SUPPORT_DIR`, folder names, old support dir) after migration. S

@@ -60,7 +60,7 @@ The reported Tahoe change that a hidden app's menu lists its windows under Recen
 - One-time price (reported ≈ $14.99 per year-licence, lifetime option with one year of updates), 14-day refund.
 - Permission prompts only appear for the widgets you turn on.
 
-**Our position:** we have 50+ widgets, several docks, profiles and themes, and we are free and open source. We lose on
+**Our position:** we have 96 widgets, several docks, profiles and themes, and we are free and open source. We lose on
 widget count and on *business/service* widgets. We win on being a full dock replacement, on multi-display, and on
 trust (open source, signed updates). **Take:** a widget catalogue that grows faster (see §3, pillar C), permission
 prompts only on first use of a widget (we already do this), a gallery that shows live previews.
@@ -110,7 +110,7 @@ Each pillar has a *now*, a *next* (2.x) and a *later* (3.0).
 - **Later:** window actions from the dock (snap left or right, move to display), a taskbar preset.
 
 ### C. Widgets
-- **Now:** 50+ widgets in 6 categories, Outlook and AI Agents, popovers.
+- **Now:** 96 widgets in 6 categories, Outlook and AI Agents, popovers.
 - **Next:** a widget gallery with live previews, per-widget settings page, 20 more widgets (CPU temperature, Music
   queue, screen recorder, clipboard history upgrade, Focus mode, Wi-Fi, VPN, weather radar), and a Mic Mute shortcut.
 - **Later:** widgets written by others: a small manifest plus a script or Shortcut ("run this and show the result"),
