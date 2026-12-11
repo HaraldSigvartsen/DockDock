@@ -595,10 +595,12 @@ struct ThemePage: View {
                     }
                     Button { page.editing = .new(from: t, store: store) } label: { Label("New Theme", systemImage: "plus") }
                         .buttonStyle(.borderedProminent).controlSize(.small)
-                    Button("Edit…") { page.editing = .edit(t, store: store) }
-                        .controlSize(.small)
-                        .disabled(t.isPreset)
-                        .help(t.isPreset ? "Built-in themes can't be edited. Duplicate it or start a New Theme." : "Open the theme editor")
+                    // A built-in theme can't change, so the editor opens on a copy of it (saved as a new theme).
+                    Button(t.isPreset ? "Customise…" : "Edit…") {
+                        page.editing = t.isPreset ? .new(from: t, store: store) : .edit(t, store: store)
+                    }
+                    .controlSize(.small)
+                    .help(t.isPreset ? "Open the editor on a copy of this built-in theme" : "Open the theme editor")
                     Menu {
                         Button("Duplicate") { duplicate(t, dock: id) }
                         Button("Export…") { if let m = ThemeFiles.export(t) { page.status = m } }

@@ -702,7 +702,7 @@ private struct DEProfileBar: View {
                 ForEach(store.config.profiles) { Text($0.name).tag($0.id) }
             }
             .labelsHidden()
-            .frame(width: 170)
+            .fixedSize()
             Menu {
                 Button("New Profile") {
                     store.addProfile(name: "Profile \(store.config.profiles.count + 1)", showIn: dockID)
