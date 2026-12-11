@@ -106,7 +106,7 @@ enum ConfigFiles {
         let dir = url.deletingLastPathComponent()
         let base = url.lastPathComponent + ".bak-"
         let mine = try? Data(contentsOf: url)
-        let existing = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(base) }
+        let existing = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(base) && !isPinned($0, prefix: base) }
         if !move, let mine, let same = existing.first(where: { fm.contents(atPath: dir.appendingPathComponent($0).path) == mine }) {
             return dir.appendingPathComponent(same)
         }
@@ -117,7 +117,7 @@ enum ConfigFiles {
         do {
             if move { try fm.moveItem(at: url, to: dest) } else { try fm.copyItem(at: url, to: dest) }
         } catch { return nil }
-        prune(dir: dir, prefix: base)
+        prune(dir: dir, prefix: base, keeping: dest.lastPathComponent)
         return dest
     }
 
@@ -130,15 +130,35 @@ enum ConfigFiles {
         return backUp(url, now: now)
     }
 
-    private static func prune(dir: URL, prefix: String) {
+    /// `config.json.bak-pre-<version>`: the first copy made once a new version runs, never pruned.
+    private static func isPinned(_ name: String, prefix: String) -> Bool { name.hasPrefix(prefix + "pre-") }
+
+    /// Keeps the config as the previous version left it, once per app version, as `<name>.bak-pre-<version>`. It is not
+    /// counted among the dated backups and never pruned, so a bad migration can always be undone by hand.
+    @discardableResult
+    static func keepBeforeVersion(_ url: URL, version: String) -> URL? {
         let fm = FileManager.default
-        let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(prefix) }
-        guard names.count > keepBackups else { return }
-        let dated = names.map { n -> (String, Date) in
-            let attrs = try? fm.attributesOfItem(atPath: dir.appendingPathComponent(n).path)
-            return (n, (attrs?[.modificationDate] as? Date) ?? .distantPast)
-        }.sorted { $0.1 < $1.1 }
-        for (n, _) in dated.prefix(names.count - keepBackups) { try? fm.removeItem(at: dir.appendingPathComponent(n)) }
+        let safe = String(version.unicodeScalars.map { $0.properties.isAlphabetic || ("0"..."9").contains($0) || $0 == "." || $0 == "-" ? Character($0) : "_" })
+        guard !safe.isEmpty, fm.fileExists(atPath: url.path) else { return nil }
+        let dest = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bak-pre-" + safe)
+        guard !fm.fileExists(atPath: dest.path) else { return nil }
+        do { try fm.copyItem(at: url, to: dest) } catch { return nil }
+        return dest
+    }
+
+    /// Which dated backups to delete: the oldest by the date in the file name (a copy keeps its source's modification
+    /// time, so file times say nothing about when the backup was made), never `keeping` (the one just made) and never a
+    /// pinned pre-version copy. Date-only names sort before the same day's timestamped ones, which sort before their -2, -3.
+    static func pruneVictims(_ names: [String], prefix: String, keeping: String? = nil, keep: Int = keepBackups) -> [String] {
+        let dated = names.filter { $0.hasPrefix(prefix) && !isPinned($0, prefix: prefix) }
+        guard dated.count > keep else { return [] }
+        let oldestFirst = dated.sorted { Array($0.dropFirst(prefix.count)).lexicographicallyPrecedes(Array($1.dropFirst(prefix.count))) }
+        return Array(oldestFirst.filter { $0 != keeping }.prefix(dated.count - keep))
+    }
+
+    private static func prune(dir: URL, prefix: String, keeping: String? = nil) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for n in pruneVictims(names, prefix: prefix, keeping: keeping) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
     }
 
     /// Replaces the file atomically (a temp file next to it, then a rename: a crash or a full disk leaves the old one

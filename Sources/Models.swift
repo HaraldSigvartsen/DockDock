@@ -747,6 +747,7 @@ final class Store: ObservableObject {
     static var configURL: URL { supportDir.appendingPathComponent("config.json") }
 
     private init() {
+        ConfigFiles.keepBeforeVersion(Store.configURL, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         let loaded = Store.loadConfig(at: Store.configURL)
         config = loaded.config
         if loaded.needsSave { save() }

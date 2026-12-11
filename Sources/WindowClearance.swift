@@ -5,8 +5,22 @@ import os
 /// Every decision of the window clearance is logged here, so a report of "a window is under the dock" can be
 /// diagnosed with:
 ///   log show --last 10m --info --debug --predicate 'subsystem == "app.dockdock.mac" AND category == "clearance"'
-/// Window titles are never logged. The same lines are in the menu bar menu's "Copy Window Clearance Report" (hold ⌥).
+/// Window titles and app names are never logged (an app shows as "pid 123 app#3fa2", see LogRedaction), so Copy
+/// Diagnostics stays free of them. The menu bar menu's "Copy Window Clearance Report" (hold ⌥) has the same lines with real
+/// app names: it is opt-in and says so in its first line.
 private let clearanceLog = Logger(subsystem: "app.dockdock.mac", category: "clearance")
+
+/// Whether a window check may go ahead while a mouse button is held. Waits are bounded so a stuck button state can't
+/// loop forever; the mouse-up recheck covers whatever was given up.
+enum MouseHoldGate {
+    enum Decision: Equatable { case proceed, wait(Double), giveUp }
+    static let interval = 0.25
+    static let maxWaits = 40
+    static func decide(pressed: Int, waited: Int) -> Decision {
+        if pressed == 0 { return .proceed }
+        return waited >= maxWaits ? .giveUp : .wait(interval)
+    }
+}
 
 // MARK: - Keep windows clear of always-visible docks
 //
@@ -434,7 +448,7 @@ final class WindowClearance {
         guard created else { retryObserve(pid, attempt, "window-created events refused"); return }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         observers[pid] = obs
-        clearanceLog.debug("observing \(self.appName(pid), privacy: .public) (pid \(pid, privacy: .public))")
+        clearanceLog.debug("observing \(self.logName(pid), privacy: .public)")
     }
 
     private func retryObserve(_ pid: pid_t, _ attempt: Int, _ problem: String) {
@@ -484,7 +498,7 @@ final class WindowClearance {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
         guard let wins = attr(app, kAXWindowsAttribute) as? [AXUIElement] else {
-            clearanceLog.debug("\(self.appName(pid), privacy: .public): no window list (\(why, privacy: .public))")
+            clearanceLog.debug("\(self.logName(pid), privacy: .public): no window list (\(why, privacy: .public))")
             return
         }
         for w in wins {
@@ -512,13 +526,28 @@ final class WindowClearance {
                              axPosition: pos, sizeSettable: canSize))
     }
 
-    private func check(_ win: AXUIElement, _ snap: Snapshot, why: String, retry: Bool = true) {
+    private func check(_ win: AXUIElement, _ snap: Snapshot, why: String, retry: Bool = true, held: Int = 0) {
         guard !snap.zones.isEmpty, AXIsProcessTrusted() else { return }
+        // A mouse button is down (a drag or a resize by hand): don't touch any window until it comes up.
+        switch MouseHoldGate.decide(pressed: NSEvent.pressedMouseButtons, waited: held) {
+        case .proceed: break
+        case .wait(let delay):
+            queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.check(win, self.snapshot(), why: why, retry: retry, held: held + 1)
+            }
+            return
+        case .giveUp:
+            clearanceLog.debug("mouse held for \(MouseHoldGate.maxWaits, privacy: .public) checks in a row: giving up on this window (the mouse-up check will look again)")
+            return
+        }
+        var winPID: pid_t = 0
+        AXUIElementGetPid(win, &winPID)
         switch inspect(win, primaryTop: snap.primaryTop) {
         case .skipped(let app, let reason):
-            clearanceLog.debug("\(app, privacy: .public) window skipped: \(reason, privacy: .public)")
+            clearanceLog.debug("\(LogRedaction.token(app, pid: winPID), privacy: .public) window skipped: \(reason, privacy: .public)")
         case .unreadable(let app):
-            note("\(app) window \(tag(win)): frame unreadable (\(why))" + (retry ? ", trying again" : ""), .info)
+            note(app: app, pid: winPID, level: .info) { "\($0) window \(self.tag(win)): frame unreadable (\(why))" + (retry ? ", trying again" : "") }
             if retry {
                 queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in
                     guard let self else { return }
@@ -529,14 +558,14 @@ final class WindowClearance {
             let canResize = f.kind == .standard && f.sizeSettable && !gaveUpResizing(win)
             let decision = WindowClearanceMath.decide(f.frame, zones: snap.zones, canResize: canResize)
             guard let target = decision.frame else {
-                clearanceLog.debug("\(f.app, privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(decision.action, privacy: .public)")
+                clearanceLog.debug("\(LogRedaction.token(f.app, pid: f.pid), privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(decision.action, privacy: .public)")
                 if decision.action != "clear of the dock", decision.action != "covers the whole display (full screen)" {
-                    note("\(f.app) window \(tag(win)) \(fmt(f.frame)) overlaps the dock but is left alone: \(decision.action)")
+                    note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) overlaps the dock but is left alone: \(decision.action)" }
                 }
                 return
             }
             guard allowAttempt(win) else {
-                note("\(f.app) window \(tag(win)) \(fmt(f.frame)) -> \(fmt(target)) skipped: it was changed 4 times in 8 s and keeps coming back (the app resizes it itself)")
+                note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) -> \(self.fmt(target)) skipped: it was changed 4 times in 8 s and keeps coming back (the app resizes it itself)" }
                 return
             }
             apply(f, target: target, action: decision.action, snap: snap, why: why)
@@ -566,7 +595,7 @@ final class WindowClearance {
                 result = "ok"
             }
         }
-        note("\(f.app) window \(tag(win)) [\(f.subrole)] \(fmt(f.frame)) -> \(fmt(target)): \(action) (\(why)); \(result)")
+        note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) [\(f.subrole)] \(self.fmt(f.frame)) -> \(self.fmt(target)): \(action) (\(why)); \(result)" }
         // Look again once the app has settled: it may animate, or lay the window out again.
         queue.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self else { return }
@@ -617,6 +646,7 @@ final class WindowClearance {
             var lines: [String] = []
             let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             lines.append("DockDock \(v) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+            lines.append("This report names the apps whose windows it looked at (no window titles); check it before you share it.")
             lines.append("service running: \(started), Accessibility: \(AXIsProcessTrusted())")
             for (i, s) in NSScreen.screens.enumerated() {
                 lines.append("display \(i)\(i == 0 ? " (primary)" : ""): frame \(fmt(s.frame)) visible \(fmt(s.visibleFrame)) scale \(s.backingScaleFactor)"
@@ -660,9 +690,21 @@ final class WindowClearance {
         return f
     }()
 
-    /// Logs a decision and keeps it for the report.
+    /// Logs a decision and keeps it for the report. The system log gets the app as pid + a short hash (LogRedaction), never
+    /// its name: Copy Diagnostics promises no app names. The journal, which only the opt-in Window Clearance Report
+    /// prints, keeps the real name.
+    private func note(app: String, pid: pid_t, level: OSLogType = .default, _ build: (String) -> String) {
+        let logText = build(LogRedaction.token(app, pid: pid))
+        clearanceLog.log(level: level, "\(logText, privacy: .public)")
+        keep(build(app))
+    }
+
     private func note(_ text: String, _ level: OSLogType = .default) {
         clearanceLog.log(level: level, "\(text, privacy: .public)")
+        keep(text)
+    }
+
+    private func keep(_ text: String) {
         journalLock.lock()
         journal.append("\(stamp.string(from: Date())) \(text)")
         if journal.count > 200 { journal.removeFirst(journal.count - 200) }
@@ -678,6 +720,8 @@ final class WindowClearance {
     }
 
     private func tag(_ win: AXUIElement) -> String { "#" + String(CFHash(win) & 0xfff, radix: 16) }
+
+    private func logName(_ pid: pid_t) -> String { LogRedaction.token(appName(pid), pid: pid) }
 
     private func appName(_ pid: pid_t) -> String { NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)" }
 

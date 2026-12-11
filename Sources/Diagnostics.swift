@@ -9,6 +9,32 @@ import OSLog
 // same here: it only goes to the clipboard. It holds no app names, file names, window titles, widget content or anything
 // from mail and calendars: docks are described by counts, and the home folder is written as ~.
 
+/// App names stay out of the system log (and so out of Copy Diagnostics): log lines say "pid 123 app#3fa2", a short stable
+/// hash of the name, which tells two apps apart without naming them. Real names live only in the opt-in reports
+/// (Window Clearance Report, Full-Screen Diagnostics).
+enum LogRedaction {
+    static func token(_ name: String, pid: pid_t) -> String {
+        var h: UInt32 = 2166136261                       // FNV-1a
+        for b in name.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return "pid \(pid) app#" + String(format: "%04x", h & 0xffff)
+    }
+
+    /// Belt and braces for the log text in Copy Diagnostics: any running app's name (or one in `extra`) that still got in
+    /// is replaced by <app>. Longest names first; names under 3 characters and our own are left (they would eat ordinary words).
+    static func redact(_ text: String, names: [String]) -> String {
+        var out = text
+        for n in Set(names).filter({ $0.count >= 3 && $0 != "DockDock" }).sorted(by: { $0.count > $1.count }) {
+            out = out.replacingOccurrences(of: n, with: "<app>")
+        }
+        return out
+    }
+
+    static func runningAppNames() -> [String] {
+        let read = { NSWorkspace.shared.runningApplications.compactMap(\.localizedName) }
+        return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
+    }
+}
+
 enum AppDiagnostics {
     static func report(includeLog: Bool = true) -> String {
         var out: [String] = []
@@ -81,7 +107,10 @@ enum AppDiagnostics {
             let entries = try store.getEntries(at: store.position(date: Date().addingTimeInterval(-900)),
                                                matching: NSPredicate(format: "subsystem == %@", "app.dockdock.mac"))
             let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-            let all = entries.compactMap { $0 as? OSLogEntryLog }.map { "  \(f.string(from: $0.date)) [\($0.category)] \($0.composedMessage)" }
+            let names = LogRedaction.runningAppNames()
+            let all = entries.compactMap { $0 as? OSLogEntryLog }.map {
+                "  \(f.string(from: $0.date)) [\($0.category)] " + LogRedaction.redact($0.composedMessage, names: names)
+            }
             lines += all.suffix(150)
             if all.isEmpty { lines.append("  (nothing logged)") }
         } catch {

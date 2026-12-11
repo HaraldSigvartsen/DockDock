@@ -98,7 +98,8 @@ final class FullScreenWatch {
         let changed = r.verdict.displays != displays
         if changed || r.verdict.reasons != reasons {
             let line = "full screen on displays \(r.verdict.displays.sorted()): " + r.signals.joined(separator: "; ")
-            fullScreenLog.notice("\(line, privacy: .public)")
+            let logLine = "full screen on displays \(r.verdict.displays.sorted()): " + r.logSignals.joined(separator: "; ")
+            fullScreenLog.notice("\(logLine, privacy: .public)")   // no app names in the system log (Copy Diagnostics)
             history.append("\(Self.stamp()) \(line)")
             if history.count > 60 { history.removeFirst(history.count - 60) }
         }
@@ -164,6 +165,8 @@ final class FullScreenWatch {
     struct Evaluation {
         var verdict: Verdict
         var signals: [String]
+        /// `signals` with the frontmost app's name replaced by pid + hash, for the system log.
+        var logSignals: [String] = []
         var spaceDetails: [String]
     }
 
@@ -228,8 +231,11 @@ final class FullScreenWatch {
             }
         }
         let front = NSRunningApplication(processIdentifier: ctx.frontmostPID ?? -1)?.localizedName ?? "?"
-        signals.append("front: \(front)\(ctx.frontmostIsRegular ? "" : " (not a regular app)")\(ctx.kioskHint ? ", asks to hide the Dock" : "")")
-        return Evaluation(verdict: v, signals: signals, spaceDetails: spaces?.details ?? ["Spaces API not available"])
+        let tail = "\(ctx.frontmostIsRegular ? "" : " (not a regular app)")\(ctx.kioskHint ? ", asks to hide the Dock" : "")"
+        let pid = ctx.frontmostPID ?? -1
+        let logSignals = signals + ["front: \(LogRedaction.token(front, pid: pid))\(tail)"]
+        signals.append("front: \(front)\(tail)")
+        return Evaluation(verdict: v, signals: signals, logSignals: logSignals, spaceDetails: spaces?.details ?? ["Spaces API not available"])
     }
 
     // MARK: The decision

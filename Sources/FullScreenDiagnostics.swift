@@ -11,6 +11,7 @@ extension FullScreenWatch {
         let pv = ProcessInfo.processInfo.operatingSystemVersion
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         out.append("DockDock \(version) full-screen diagnostics, \(ISO8601DateFormatter().string(from: Date()))")
+        out.append("This report names apps (the frontmost one, apps with full-screen windows) but no window titles or file names; check it before you share it.")
         out.append("macOS \(pv.majorVersion).\(pv.minorVersion).\(pv.patchVersion) (\(ProcessInfo.processInfo.operatingSystemVersionString)), \(machineModel())")
         out.append("")
 

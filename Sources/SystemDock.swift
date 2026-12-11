@@ -34,18 +34,12 @@ protocol DockDefaults {
 }
 
 struct RealDockDefaults: DockDefaults {
+    /// Runs on the main thread (also while quitting), so a stuck `defaults` or `killall` must not hold it: each call is
+    /// stopped after `timeout` seconds (status -2) and counts as a failure, and hide/restore carry on.
     @discardableResult
-    private func run(_ args: [String], tool: String = "/usr/bin/defaults") -> (status: Int32, out: String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        guard (try? p.run()) != nil else { return (-1, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return (p.terminationStatus, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+    func run(_ args: [String], tool: String = "/usr/bin/defaults", timeout: TimeInterval = 5) -> (status: Int32, out: String) {
+        let r = mwRunProcess(tool, args, timeout: timeout)
+        return (r.status, r.out.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     func read(_ key: String) -> String? {
