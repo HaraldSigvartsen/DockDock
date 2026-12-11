@@ -55,6 +55,7 @@ and takes a `screencapture -R` of the strip. Findings on macOS 27.2.1 (the same 
 | now | 6.0 pt, visible rect = popup frame = wanted rect | screenshot: small, even gap above the bar |
 | now, top edge | 6.0 pt below the bar | |
 | now, left/right | 6.2 pt (anchor x is fractional) | |
+| after the rebase (Move & Resize and every optional item on, Option alternates in the menu), 5 edges | 6.0 pt on all five, log `ok` (no correction needed) | the estimate plus the 5 pt rise is exact |
 | bias +/-40 pt injected into the point | corrected to 6.0 pt, log `moved by 0.0,-40.0` | proves the safety net, one move |
 
 Limits: the menu is placed correctly, not resized; a menu taller than the free space (many windows plus recents)
