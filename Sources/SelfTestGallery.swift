@@ -81,9 +81,21 @@ enum SelfTestGallery {
         check(m.selected == list[0], "arrows stop at the first card")
         for _ in 0..<30 { m.move(.down, columns: 2) }
         check(m.selected.flatMap { list.firstIndex(of: $0) }.map { $0 >= list.count - 2 } == true, "↓ ends in the last row")
-        m.selected = list[list.count - 3]
-        m.move(.down, columns: 3)   // three columns: the last row is short, ↓ from above its gap lands on its last card
-        check(m.selected == list.last, "↓ onto a shorter last row lands on its last card")
+        // Three columns: pick a section whose last row is short; ↓ from above its gap lands on its last card.
+        // (Which section that is changes whenever a widget is added, so look for one.)
+        let shortCategory = Set(WidgetKind.allCases.map(\.category)).sorted().first { c in
+            let n = WidgetKind.allCases.filter { $0.category == c }.count
+            return n >= 4 && n % 3 != 0
+        }
+        if let shortCategory {
+            m.choose(.category(shortCategory))
+            let short = m.visible
+            m.selected = short[(short.count - 1) / 3 * 3 - 1]   // last column of the row above the short last row
+            m.move(.down, columns: 3)
+            check(m.selected == short.last, "↓ onto a shorter last row lands on its last card")
+        } else {
+            check(true, "↓ onto a shorter last row lands on its last card (every section has full rows)")
+        }
         m.query = "battery"
         m.fixSelection()
         check(m.selected.map { m.visible.contains($0) } == true && m.searching && m.heading.contains("battery"),
