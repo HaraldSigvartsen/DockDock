@@ -17,7 +17,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case fileShelf, recentFile, emoji, converter
     case outlook, aiAgents, askAI
     case monthCalendar, timeZones, sunTimes, todo, quoteOfDay, cryptoTicker, shortcuts, uptime, btBatteries
-    case micMute, soundDevices, showDesktop, eject, inputSource, calculator, snippets, qrCode, speedTest
+    case micMute, soundDevices, showDesktop, eject, inputSource, calculator, snippets, qrCode, speedTest, minimised
     // Widgets in NewWidgets*.swift (registered in NewWidgets.swift)
     case batteryHealth, cpuCores, memory, thermal, volumes
     case wifi, vpn, localIP, topProcesses, aboutMac, timeMachine, powerActions
