@@ -44,6 +44,9 @@ counts as "a window that must be moved", so earlier "fixes" never touched the re
    of the bug, but it made "sweep everything" too expensive to do often. *Fixed:* all Accessibility calls run on a
    utility queue.
 
+**Follow-up (window managers):** windows placed by Loop, Rectangle and macOS tiling are covered in
+`docs/audit/wm-compat.md` (waiting for a move to finish, padded tiles, hidden menu bar, busy apps, the extended report).
+
 ## Rule (pure model, `WindowClearanceMath.decide`)
 
 For every dock zone (edge + boundary = bar edge + 6 pt gap) whose display holds the window's midpoint:

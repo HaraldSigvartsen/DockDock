@@ -579,6 +579,20 @@ final class DockController: NSObject {
         return ClearanceZone.reserving(bar: barRect(), edge: d.edge, screen: screen.frame, visible: screen.visibleFrame)
     }
 
+    /// Why this dock does or doesn't keep windows clear, in words, for the Window Clearance Report.
+    var clearanceStatus: String {
+        let d = dock
+        var why: [String] = []
+        if !d.keepWindowsClear { why.append("setting \"Keep windows clear\" is OFF") }
+        if d.effectiveVisibility != .always { why.append("visibility is \(d.effectiveVisibility.rawValue), not always visible") }
+        if d.edge == .floating { why.append("floating docks have no edge") }
+        if offScreen { why.append("the dock is off screen") }
+        if currentScreen == nil { why.append("no display") }
+        let bar = barRect()
+        let base = "dock \"\(d.name)\" edge \(d.edge.rawValue), visibility \(d.effectiveVisibility.rawValue), keep clear \(d.keepWindowsClear ? "on" : "off"), bar (\(Int(bar.minX)),\(Int(bar.minY)) \(Int(bar.width))x\(Int(bar.height)))"
+        return base + (why.isEmpty ? ": reserves a strip" : ": NO strip, " + why.joined(separator: ", "))
+    }
+
     /// The profile buttons can appear over this dock (the same test DockRoot uses, minus the hover state).
     var showsProfileStrip: Bool {
         settings.showProfileSwitcher && dock.allowProfileSwitch && Store.shared.config.profiles.count > 1

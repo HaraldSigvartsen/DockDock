@@ -392,6 +392,7 @@ enum SelfTest {
             SelfTestThemes.run(check)
             SelfTestIntellihide.run(check)
             SelfTestClearance.run(check)
+            SelfTestWMCompat.run(check)
             SelfTestReview.run(check)
             SelfTestPerf.run(check)
             SelfTestOnboarding.run(check)

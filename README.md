@@ -220,6 +220,12 @@ All of them are optional. Decline any and the rest of DockDock keeps working. Do
 | Full Disk Access | The Focus widget (macOS only lets apps with it read the current Focus) |
 | Desktop, Documents and Downloads folders | Showing the contents of folders you add to a dock |
 
+**Window managers.** Accessibility is also what lets DockDock keep windows clear of an always-visible dock when another app
+places them: Loop, Rectangle, Magnet, Moom and macOS tiling all work out their layout from the area macOS says is free, and
+macOS has no way for a third-party dock to take part of it. DockDock therefore waits for the move to finish and then pulls
+the window's edge back to just before the dock. With Accessibility off, those tools will place windows behind the dock;
+set a bottom (or side) padding in them as a workaround. See [docs/audit/wm-compat.md](docs/audit/wm-compat.md).
+
 > [!TIP]
 > The Next Meeting and Outlook widgets read the calendars macOS knows about. Meetings the organiser cancelled are left out of Next Meeting and struck through in the Outlook agenda. To see Outlook or Exchange meetings, add the account under **System Settings → Internet Accounts** with Calendars turned on.
 

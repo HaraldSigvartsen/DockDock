@@ -105,6 +105,7 @@ final class FullScreenWatch {
         }
         displays = r.verdict.displays
         reasons = r.verdict.reasons
+        WindowClearance.shared.windowListSeen(r.windows)
         if changed { NotificationCenter.default.post(name: Self.didChange, object: nil) }
     }
 
@@ -133,6 +134,8 @@ final class FullScreenWatch {
         let owner: String
         let layer: Int
         let frame: CGRect
+        /// The window server's number for it (0 when unknown, as in the self-test's made-up windows).
+        var number: Int = 0
     }
 
     /// What the decision knows besides windows and displays.
@@ -168,6 +171,8 @@ final class FullScreenWatch {
         /// `signals` with the frontmost app's name replaced by pid + hash, for the system log.
         var logSignals: [String] = []
         var spaceDetails: [String]
+        /// The window list this evaluation read, handed on to WindowClearance's safety net.
+        var windows: [Window] = []
     }
 
     static let desktopIconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
@@ -206,7 +211,8 @@ final class FullScreenWatch {
                   let bd = w[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bd) else { return nil }
             return Window(pid: pid, owner: (w[kCGWindowOwnerName as String] as? String) ?? "",
-                          layer: (w[kCGWindowLayer as String] as? Int) ?? 0, frame: frame)
+                          layer: (w[kCGWindowLayer as String] as? Int) ?? 0, frame: frame,
+                          number: (w[kCGWindowNumber as String] as? Int) ?? 0)
         }
     }
 
@@ -235,7 +241,8 @@ final class FullScreenWatch {
         let pid = ctx.frontmostPID ?? -1
         let logSignals = signals + ["front: \(LogRedaction.token(front, pid: pid))\(tail)"]
         signals.append("front: \(front)\(tail)")
-        return Evaluation(verdict: v, signals: signals, logSignals: logSignals, spaceDetails: spaces?.details ?? ["Spaces API not available"])
+        return Evaluation(verdict: v, signals: signals, logSignals: logSignals, spaceDetails: spaces?.details ?? ["Spaces API not available"],
+                          windows: windows)
     }
 
     // MARK: The decision

@@ -82,6 +82,10 @@ enum WindowClearanceMath {
     /// with the macOS Dock shrunk to a sliver (SystemDock.swift) the usable edge can sit a few points in while
     /// Mission Control shows it, and apps round their snapped frames.
     static let tolerance: CGFloat = 12
+    /// A window another app (Loop, Rectangle, macOS tiling) has just placed, that also reaches the far side of the usable
+    /// area (maximised, a full-height half or third), counts as filled even with a gap of this size at the dock's
+    /// edge: window managers leave a "padding" there, and the window is still a tile, not a floating window.
+    static let externalTolerance: CGFloat = 40
     /// A snapped window isn't trimmed below this length (it is moved instead); and a screen with less room than
     /// this above the dock is left alone.
     static let minLength: CGFloat = 160
@@ -120,9 +124,18 @@ enum WindowClearanceMath {
         }
     }
 
+    /// True when the window spans a whole display, menu bar area included.
+    static func coversDisplay(_ w: CGRect, _ screen: CGRect) -> Bool {
+        w.minX <= screen.minX + 1 && w.maxX >= screen.maxX - 1 && w.minY <= screen.minY + 1 && w.maxY >= screen.maxY - 1
+    }
+
     /// The frame a window should get so it stays out of the docks' strips, or nil with the reason it stays.
     /// `canResize` is false for windows that can't (or won't) change size: those are only moved.
-    static func decide(_ w: CGRect, zones: [ClearanceZone], canResize: Bool = true) -> ClearanceDecision {
+    /// `external` is true when another app placed the window (no mouse button was involved): padded tiles then count as
+    /// snapped too. `coverIsFullScreen` is false for a window that has a title bar's buttons: with the menu bar hidden
+    /// the usable area is the whole display, so a window a manager maximised covers it all and is not full screen.
+    static func decide(_ w: CGRect, zones: [ClearanceZone], canResize: Bool = true, external: Bool = false,
+                       coverIsFullScreen: Bool = true) -> ClearanceDecision {
         guard w.width > 0, w.height > 0, !w.isInfinite, !w.isNull else { return ClearanceDecision(frame: nil, action: "no usable frame") }
         var r = w
         var actions: [String] = []
@@ -131,8 +144,7 @@ enum WindowClearanceMath {
             // A window over the whole display, menu bar area included, is full screen (a borderless game or video
             // player that doesn't report AXFullScreen): leave it as it is. macOS keeps ordinary windows below the
             // menu bar.
-            if w.minX <= z.screen.minX + 1, w.maxX >= z.screen.maxX - 1,
-               w.minY <= z.screen.minY + 1, w.maxY >= z.screen.maxY - 1 {
+            if coverIsFullScreen, coversDisplay(w, z.screen) {
                 return ClearanceDecision(frame: nil, action: "covers the whole display (full screen)")
             }
             guard let d = depths(r, z), d.near < d.boundary - eps else { continue }
@@ -140,6 +152,7 @@ enum WindowClearanceMath {
             guard room >= minLength else { why = "less than \(Int(minLength)) pt of room above the dock"; continue }
             let h = d.far - d.near
             let snapped = abs(d.near - d.rest) <= tolerance
+                || (external && abs(d.near - d.rest) <= externalTolerance && abs(d.limit - d.far) <= externalTolerance)
             let near: CGFloat, far: CGFloat, how: String
             if canResize, snapped, d.far - d.boundary >= minLength {
                 // Filled or snapped to the dock's edge: pull that edge back, keep the other one where it is.
@@ -217,12 +230,24 @@ final class WindowClearance {
         case window(Facts)
     }
 
-    private struct Attempt {
+    /// What the service remembers about one window between looks: its plan (settle model, guards) and whether a look is already booked.
+    private struct Track {
         var window: AXUIElement
-        var since: Date
-        var count: Int
-        /// The app handed back a bigger size than asked for (minimum size, grid steps): only move it from now on.
-        var noResize: Bool
+        var plan = ClearancePlan()
+        var recheckDue: TimeInterval?
+        var touched: TimeInterval
+    }
+
+    /// When a mouse button was last down or came up, from any thread: a window that moves with no button involved was
+    /// placed by another app (Loop, Rectangle, macOS tiling), not dragged by the user.
+    private final class HeldMemory {
+        private let lock = NSLock()
+        private var at: TimeInterval = -.infinity
+        func mark() { lock.lock(); at = ProcessInfo.processInfo.systemUptime; lock.unlock() }
+        var recently: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return ProcessInfo.processInfo.systemUptime - at < 1.5
+        }
     }
 
     // Main thread.
@@ -240,10 +265,13 @@ final class WindowClearance {
     /// Every Accessibility call runs here, so a busy app can't stall the docks.
     private let queue = DispatchQueue(label: "DockDock.WindowClearance", qos: .utility)
     private var observers: [pid_t: AXObserver] = [:]
-    private var attempts: [Attempt] = []
+    private var tracks: [Track] = []
+    private let mouseHeld = HeldMemory()
 
     private let journalLock = NSLock()
     private var journal: [String] = []
+    /// Window decisions only (what happened to which window and why), for the report.
+    private var decisions: [String] = []
 
     private init() {}
 
@@ -341,16 +369,17 @@ final class WindowClearance {
     }
 
     private func mouseCameUp() {
+        mouseHeld.mark()
         guard !zones.isEmpty, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return }
         frontItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.recheck(pid, at: [0], why: "mouse up") }
+        let item = DispatchWorkItem { [weak self] in self?.recheck(pid, at: [0], why: "mouse up", motion: true) }
         frontItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
     }
 
-    func recheck(_ pid: pid_t, at delays: [Double], why: String) {
+    func recheck(_ pid: pid_t, at delays: [Double], why: String, motion: Bool = false) {
         for d in delays {
-            queue.asyncAfter(deadline: .now() + d) { [weak self] in self?.checkWindows(of: pid, why: why) }
+            queue.asyncAfter(deadline: .now() + d) { [weak self] in self?.checkWindows(of: pid, why: why, motion: motion) }
         }
     }
 
@@ -375,7 +404,7 @@ final class WindowClearance {
 
     private func flush() {
         // Still dragging or resizing by hand: wait for the mouse to come up.
-        if NSEvent.pressedMouseButtons != 0 { scheduleFlush(after: 0.2); return }
+        if NSEvent.pressedMouseButtons != 0 { mouseHeld.mark(); scheduleFlush(after: 0.2); return }
         let list = pending
         pending.removeAll()
         guard !list.isEmpty else { return }
@@ -387,9 +416,9 @@ final class WindowClearance {
                 if self.attr(element, kAXRoleAttribute) as? String == kAXWindowRole {
                     var pid: pid_t = 0
                     if AXUIElementGetPid(element, &pid) == .success { self.registerWindow(pid, element) }
-                    self.check(element, snap, why: "window event")
+                    self.check(element, snap, why: "window event", motion: true)
                 } else if let w = self.attr(element, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
-                    self.check(w as! AXUIElement, snap, why: "app event")
+                    self.check(w as! AXUIElement, snap, why: "app event", motion: true)
                 }
             }
         }
@@ -416,6 +445,31 @@ final class WindowClearance {
             guard let self else { return }
             self.note("sweep (\(why)) over \(pids.count) apps")
             for pid in pids { self.checkWindows(of: pid, why: "sweep: \(why)") }
+        }
+    }
+
+    // MARK: Window list safety net (main thread)
+
+    private var listWatch = WindowListWatch()
+
+    /// Called once a second (FullScreenWatch's scan, no extra timer) with every window on screen. An app that never
+    /// posts move events (Teams, some Electron apps) is caught here: a window that reaches into a strip with a frame we
+    /// haven't seen gets an Accessibility look, which then settles and corrects like any other.
+    func windowListSeen(_ windows: [FullScreenWatch.Window]) {
+        guard started, !zones.isEmpty, wasTrusted else { return }
+        let snap = makeSnapshot()
+        guard !snap.zones.isEmpty else { listWatch = WindowListWatch(); return }
+        let me = getpid()
+        let entries: [WindowListWatch.Entry] = windows.compactMap { w in
+            guard w.layer == 0, w.number != 0, w.pid != me else { return nil }
+            let f = w.frame   // top-left based
+            return WindowListWatch.Entry(number: w.number, pid: w.pid,
+                                         frame: CGRect(x: f.minX, y: snap.primaryTop - f.maxY, width: f.width, height: f.height))
+        }
+        for pid in listWatch.pidsToCheck(entries, zones: snap.zones)
+        where NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular {
+            clearanceLog.debug("window list: \(self.logName(pid), privacy: .public) has a window reaching into the dock strip")
+            recheck(pid, at: [0.05], why: "window list", motion: true)
         }
     }
 
@@ -491,7 +545,7 @@ final class WindowClearance {
         return Snapshot(zones: live, primaryTop: screens.first?.frame.maxY ?? 0)
     }
 
-    private func checkWindows(of pid: pid_t, why: String) {
+    private func checkWindows(of pid: pid_t, why: String, motion: Bool = false) {
         guard pid != getpid(), AXIsProcessTrusted() else { return }
         let snap = snapshot()
         guard !snap.zones.isEmpty else { return }
@@ -503,7 +557,7 @@ final class WindowClearance {
         }
         for w in wins {
             registerWindow(pid, w)
-            check(w, snap, why: why)
+            check(w, snap, why: why, motion: motion)
         }
     }
 
@@ -512,7 +566,11 @@ final class WindowClearance {
         var pid: pid_t = 0
         guard AXUIElementGetPid(win, &pid) == .success else { return .skipped(app: "?", reason: "no process") }
         let app = appName(pid)
-        guard attr(win, kAXRoleAttribute) as? String == kAXWindowRole else { return .skipped(app: app, reason: "not a window") }
+        // A busy app (Teams in a meeting, say) answers late: a timed-out read is "try again", not "not a window".
+        var roleValue: CFTypeRef?
+        let roleError = AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &roleValue)
+        if roleError == .cannotComplete || roleError == .failure { return .unreadable(app: app) }
+        guard roleError == .success, roleValue as? String == kAXWindowRole else { return .skipped(app: app, reason: "not a window") }
         let subrole = attr(win, kAXSubroleAttribute) as? String
         let kind = WindowClearanceMath.kind(subrole: subrole)
         guard kind != .skip else { return .skipped(app: app, reason: "subrole \(subrole ?? "-")") }
@@ -526,15 +584,19 @@ final class WindowClearance {
                              axPosition: pos, sizeSettable: canSize))
     }
 
-    private func check(_ win: AXUIElement, _ snap: Snapshot, why: String, retry: Bool = true, held: Int = 0) {
+    /// Waits before looking again at a window the app didn't answer for (it is busy): three more tries.
+    private static let unreadableRetries: [Double] = [1.2, 3, 7]
+
+    private func check(_ win: AXUIElement, _ snap: Snapshot, why: String, retry tries: Int = 0, held: Int = 0, motion: Bool = false) {
         guard !snap.zones.isEmpty, AXIsProcessTrusted() else { return }
         // A mouse button is down (a drag or a resize by hand): don't touch any window until it comes up.
         switch MouseHoldGate.decide(pressed: NSEvent.pressedMouseButtons, waited: held) {
         case .proceed: break
         case .wait(let delay):
+            mouseHeld.mark()
             queue.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
-                self.check(win, self.snapshot(), why: why, retry: retry, held: held + 1)
+                self.check(win, self.snapshot(), why: why, retry: tries, held: held + 1, motion: motion)
             }
             return
         case .giveUp:
@@ -547,28 +609,41 @@ final class WindowClearance {
         case .skipped(let app, let reason):
             clearanceLog.debug("\(LogRedaction.token(app, pid: winPID), privacy: .public) window skipped: \(reason, privacy: .public)")
         case .unreadable(let app):
-            note(app: app, pid: winPID, level: .info) { "\($0) window \(self.tag(win)): frame unreadable (\(why))" + (retry ? ", trying again" : "") }
-            if retry {
-                queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            let more = tries < Self.unreadableRetries.count
+            note(app: app, pid: winPID, level: .info) { "\($0) window \(self.tag(win)): frame unreadable, the app did not answer (\(why))" + (more ? ", trying again" : ", giving up until the next event") }
+            if more {
+                queue.asyncAfter(deadline: .now() + Self.unreadableRetries[tries]) { [weak self] in
                     guard let self else { return }
-                    self.check(win, self.snapshot(), why: why + ", retry", retry: false)
+                    self.check(win, self.snapshot(), why: why, retry: tries + 1, motion: motion)
                 }
             }
         case .window(let f):
-            let canResize = f.kind == .standard && f.sizeSettable && !gaveUpResizing(win)
-            let decision = WindowClearanceMath.decide(f.frame, zones: snap.zones, canResize: canResize)
-            guard let target = decision.frame else {
-                clearanceLog.debug("\(LogRedaction.token(f.app, pid: f.pid), privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(decision.action, privacy: .public)")
-                if decision.action != "clear of the dock", decision.action != "covers the whole display (full screen)" {
-                    note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) overlaps the dock but is left alone: \(decision.action)" }
+            let now = ProcessInfo.processInfo.systemUptime
+            let external = !mouseHeld.recently
+            let i = trackIndex(win, now: now)
+            let tokenName = LogRedaction.token(f.app, pid: f.pid)
+            let step = tracks[i].plan.look(frame: f.frame, now: now, motion: motion, external: external, zones: snap.zones,
+                                           canSize: f.kind == .standard && f.sizeSettable, hasButtons: { self.hasWindowButtons(win) })
+            switch step {
+            case .leave(let reason):
+                clearanceLog.debug("\(tokenName, privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(reason, privacy: .public)")
+                if reason != "clear of the dock", reason != "covers the whole display (full screen)", reason != "this is the frame we set" {
+                    note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) overlaps the dock but is left alone: \(reason)" }
                 }
-                return
+            case .wait(let delay, let reason):
+                clearanceLog.debug("\(tokenName, privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(reason, privacy: .public), waiting \(Int(delay * 1000), privacy: .public) ms")
+                bookRecheck(win, in: delay, why: why, motion: motion)
+            case .backedOff(let remaining):
+                clearanceLog.debug("\(tokenName, privacy: .public) \(self.tag(win), privacy: .public): backing off for \(Int(remaining * 1000), privacy: .public) ms more")
+                bookRecheck(win, in: remaining + 0.05, why: why, motion: false)
+            case .backOff(let until):
+                note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)): the app put the window back \(ClearanceSettle.maxReapplies + 1) times within \(Int(ClearanceSettle.reapplyWindow)) s of our change; backing off for \(Int(ClearanceSettle.backoff)) s instead of fighting it" }
+                bookRecheck(win, in: until - now + 0.05, why: why, motion: false)
+            case .refused(let reason):
+                note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) is under the dock but was not changed: \(reason) (the app resizes it itself)" }
+            case .write(let target, let how):
+                apply(f, target: target, action: how, snap: snap, why: why)
             }
-            guard allowAttempt(win) else {
-                note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) -> \(self.fmt(target)) skipped: it was changed 4 times in 8 s and keeps coming back (the app resizes it itself)" }
-                return
-            }
-            apply(f, target: target, action: decision.action, snap: snap, why: why)
         }
     }
 
@@ -582,47 +657,43 @@ final class WindowClearance {
         let want = WindowClearanceMath.axPosition(of: target, primaryTop: snap.primaryTop)
         if abs(want.x - pos.x) > 0.5 || abs(want.y - pos.y) > 0.5 { setPosition(win, want) }
         // Did the app take it? (Minimum sizes, character grids and apps that lay out again can say no.)
-        var result = "frame not read back"
-        if let p = point(win), let s = size(win) {
-            let got = WindowClearanceMath.appKitFrame(axPosition: p, size: s, primaryTop: snap.primaryTop)
-            if sizeChanges, s.width > target.width + 1.5 || s.height > target.height + 1.5 {
-                markNoResize(win)
-                result = "app kept a bigger size, now \(fmt(got)); will only move it"
-            } else if abs(got.minX - target.minX) > 1.5 || abs(got.minY - target.minY) > 1.5
-                        || abs(got.width - target.width) > 1.5 || abs(got.height - target.height) > 1.5 {
-                result = "app ended at \(fmt(got))"
-            } else {
-                result = "ok"
-            }
-        }
+        var got: CGRect?
+        if let p = point(win), let s = size(win) { got = WindowClearanceMath.appKitFrame(axPosition: p, size: s, primaryTop: snap.primaryTop) }
+        let now = ProcessInfo.processInfo.systemUptime
+        let result = tracks[trackIndex(win, now: now)].plan.wrote(target: target, from: f.frame, actual: got, now: now)
         note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) [\(f.subrole)] \(self.fmt(f.frame)) -> \(self.fmt(target)): \(action) (\(why)); \(result)" }
         // Look again once the app has settled: it may animate, or lay the window out again.
         queue.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self else { return }
-            self.check(win, self.snapshot(), why: "verify")
+            self.check(win, self.snapshot(), why: "verify", motion: true)
         }
     }
 
-    /// At most four adjustments of one window within eight seconds, so an app that resizes its window back
-    /// can't start a tug of war.
-    private func allowAttempt(_ win: AXUIElement) -> Bool {
-        let now = Date()
-        attempts.removeAll { now.timeIntervalSince($0.since) > 8 }
-        if let i = attempts.firstIndex(where: { CFEqual($0.window, win) }) {
-            guard attempts[i].count < 4 else { return false }
-            attempts[i].count += 1
-            return true
+    // MARK: Settle tracking (work queue)
+
+    private func trackIndex(_ win: AXUIElement, now: TimeInterval) -> Int {
+        tracks.removeAll { now - $0.touched > 120 }
+        if let i = tracks.firstIndex(where: { CFEqual($0.window, win) }) { tracks[i].touched = now; return i }
+        if tracks.count >= 64 { tracks.removeFirst() }
+        tracks.append(Track(window: win, touched: now))
+        return tracks.count - 1
+    }
+
+    /// Looks at the window again in `delay` seconds, unless a look is already booked for around then.
+    private func bookRecheck(_ win: AXUIElement, in delay: TimeInterval, why: String, motion: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let i = trackIndex(win, now: now)
+        if let due = tracks[i].recheckDue, due > now, due <= now + delay + 0.05 { return }
+        tracks[i].recheckDue = now + delay
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.check(win, self.snapshot(), why: why, motion: motion)
         }
-        attempts.append(Attempt(window: win, since: now, count: 1, noResize: false))
-        return true
     }
 
-    private func markNoResize(_ win: AXUIElement) {
-        if let i = attempts.firstIndex(where: { CFEqual($0.window, win) }) { attempts[i].noResize = true }
-    }
-
-    private func gaveUpResizing(_ win: AXUIElement) -> Bool {
-        attempts.first(where: { CFEqual($0.window, win) })?.noResize ?? false
+    /// Ordinary windows have a close, minimise or zoom button; a borderless game or video window doesn't.
+    private func hasWindowButtons(_ win: AXUIElement) -> Bool {
+        [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute].contains { attr(win, $0) != nil }
     }
 
     // MARK: Report
@@ -647,37 +718,50 @@ final class WindowClearance {
             let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             lines.append("DockDock \(v) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
             lines.append("This report names the apps whose windows it looked at (no window titles); check it before you share it.")
-            lines.append("service running: \(started), Accessibility: \(AXIsProcessTrusted())")
+            lines.append("service running: \(started), Accessibility granted: \(AXIsProcessTrusted() ? "YES" : "NO (nothing can be corrected)")")
+            lines.append("Replace the macOS Dock: \(Store.shared.settings.replaceSystemDock ? "on" : "off")")
             for (i, s) in NSScreen.screens.enumerated() {
-                lines.append("display \(i)\(i == 0 ? " (primary)" : ""): frame \(fmt(s.frame)) visible \(fmt(s.visibleFrame)) scale \(s.backingScaleFactor)"
+                let f = s.frame, vis = s.visibleFrame
+                lines.append("display \(i)\(i == 0 ? " (primary)" : ""): frame \(fmt(f)) visibleFrame \(fmt(vis)) scale \(s.backingScaleFactor)"
+                             + " (what window managers use: room taken at bottom \(Int(vis.minY - f.minY)), left \(Int(vis.minX - f.minX)), right \(Int(f.maxX - vis.maxX)), top \(Int(f.maxY - vis.maxY)))"
                              + (FullScreenWatch.shared.covers(s) ? " FULL SCREEN" : ""))
             }
+            for c in AppDelegate.shared?.orderedControllers ?? [] { lines.append(c.clearanceStatus) }
             lines.append("configured zones: " + (zones.isEmpty ? "none (no always-visible dock keeps windows clear)" : zones.map(describe).joined(separator: "; ")))
             return (lines.joined(separator: "\n"), makeSnapshot())
         }
         var out = [info.0, "live zones: " + (info.1.zones.isEmpty ? "none" : info.1.zones.map(describe).joined(separator: "; ")),
                    "observed apps: \(observers.count)", "", "Windows now (nothing is moved by this report):"]
         let me = getpid()
+        var listed = 0, underDock = 0, noList = 0
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isHidden && app.processIdentifier != me {
             let el = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(el, 0.3)
             guard let wins = attr(el, kAXWindowsAttribute) as? [AXUIElement] else {
                 out.append("  \(app.localizedName ?? "?"): no window list over Accessibility")
+                noList += 1
                 continue
             }
             for w in wins {
                 switch inspect(w, primaryTop: info.1.primaryTop) {
                 case .skipped(let a, let reason): out.append("  \(a): skipped, \(reason)")
-                case .unreadable(let a): out.append("  \(a): frame unreadable")
+                case .unreadable(let a): out.append("  \(a): frame unreadable (the app did not answer)")
                 case .window(let f):
-                    let d = WindowClearanceMath.decide(f.frame, zones: info.1.zones, canResize: f.kind == .standard && f.sizeSettable)
+                    listed += 1
+                    // As the service would see it: a window without a title bar's buttons that covers the display is full screen.
+                    let covers = info.1.zones.contains { WindowClearanceMath.coversDisplay(f.frame, $0.screen) }
+                    let d = WindowClearanceMath.decide(f.frame, zones: info.1.zones, canResize: f.kind == .standard && f.sizeSettable,
+                                                       external: true, coverIsFullScreen: !(covers && hasWindowButtons(w)))
+                    if d.frame != nil { underDock += 1 }
                     out.append("  \(f.app) [\(f.subrole)\(f.sizeSettable ? "" : ", fixed size")] \(fmt(f.frame)): "
                                + (d.frame.map { "would become \(fmt($0)) (\(d.action))" } ?? d.action))
                 }
             }
         }
+        out.insert("windows listed: \(listed), under the dock: \(underDock), apps without a window list: \(noList)", at: 4)
         journalLock.lock()
-        out.append(contentsOf: ["", "Last decisions:"] + journal.suffix(80).map { "  " + $0 })
+        out.append(contentsOf: ["", "Last 20 window decisions:"] + decisions.suffix(20).map { "  " + $0 })
+        out.append(contentsOf: ["", "Last 20 service lines (zones, sweeps, observers):"] + journal.suffix(20).map { "  " + $0 })
         journalLock.unlock()
         return out.joined(separator: "\n")
     }
@@ -696,7 +780,12 @@ final class WindowClearance {
     private func note(app: String, pid: pid_t, level: OSLogType = .default, _ build: (String) -> String) {
         let logText = build(LogRedaction.token(app, pid: pid))
         clearanceLog.log(level: level, "\(logText, privacy: .public)")
-        keep(build(app))
+        let line = build(app)
+        keep(line)
+        journalLock.lock()
+        decisions.append("\(stamp.string(from: Date())) \(line)")
+        if decisions.count > 100 { decisions.removeFirst(decisions.count - 100) }
+        journalLock.unlock()
     }
 
     private func note(_ text: String, _ level: OSLogType = .default) {

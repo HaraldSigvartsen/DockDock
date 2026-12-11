@@ -755,8 +755,8 @@ struct KeepWindowsClearRow: View {
         let on = store.dock(dockID).keepWindowsClear
         let place = edge == .bottom ? "above" : (edge == .top ? "below" : "beside")
         Row(title: "Keep windows \(place) the Dock",
-            subtitle: on && !access.trusted ? "Needs Accessibility access" : nil,
-            info: "No window rests behind the Dock: maximised and snapped windows stop just before it, others are slid out of its way when you let go.",
+            subtitle: on && !access.trusted ? "Needs Accessibility access, also for windows placed by Loop or Rectangle" : "Also applies to windows placed by Loop, Rectangle or macOS tiling (needs Accessibility)",
+            info: "No window rests behind the Dock: maximised and snapped windows stop just before it, others are slid out of its way when you let go. Window managers such as Loop, Rectangle and Magnet can't know about this Dock, so DockDock waits for them to finish and then moves the window clear. Needs Accessibility.",
             last: true) {
             HStack(spacing: 8) {
                 if on && !access.trusted {
