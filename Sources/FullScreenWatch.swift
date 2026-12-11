@@ -41,7 +41,7 @@ final class FullScreenWatch {
     private(set) var history: [String] = []
 
     private let queue = DispatchQueue(label: "DockDock.FullScreenWatch", qos: .utility)
-    private var timer: Timer?
+    private var timer: AdaptiveTimer?   // 1 s; 5 s while the user is away; not at all while the screen is locked or asleep
     private var started = false
     /// Displays where Finder's desktop has been on screen since launch. Only touched on `queue`.
     private var desktopSeen = Set<CGDirectDisplayID>()
@@ -63,10 +63,7 @@ final class FullScreenWatch {
 
     private func start() {
         started = true
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.scan() }
-        t.tolerance = 0.2
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = AdaptiveTimer("FullScreenWatch", every: 1, idleFactor: 5) { [weak self] in self?.scan() }
         // The Space notification fires when the switch has finished, but the window list needs a moment more to
         // settle, so look again a few times.
         let wnc = NSWorkspace.shared.notificationCenter
@@ -88,7 +85,6 @@ final class FullScreenWatch {
     }
 
     private func scan() {
-        IdleStats.hit("FullScreenWatch scan")
         let inputs = Self.mainThreadInputs()
         queue.async { [weak self] in
             guard let self else { return }

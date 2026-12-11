@@ -92,9 +92,33 @@ final class SystemMonitor: ObservableObject {
     /// would otherwise animate on every sample.
     private var timer: PresenceTimer?
 
+    private var configSink: AnyCancellable?
+
+    /// The widgets that read this monitor. With none of them on a dock there is nobody to feed, so no timer at all.
+    private static let readers: Set<WidgetKind> = [.stats, .battery, .trash]
+
     private init() {
         update()
-        timer = PresenceTimer(interval: 2) { [weak self] in self?.update() }
+        // `$config` announces before the value changes, so look one turn later.
+        configSink = Store.shared.$config.receive(on: DispatchQueue.main).map { _ in SystemMonitor.isNeeded() }
+            .removeDuplicates().sink { [weak self] needed in self?.setRunning(needed) }
+    }
+
+    private static func isNeeded() -> Bool {
+        let store = Store.shared
+        return store.config.docks.contains { d in
+            d.enabled && store.profile(forDock: d.id).items.contains { $0.widget.map(readers.contains) ?? false }
+        }
+    }
+
+    private func setRunning(_ on: Bool) {
+        if on, timer == nil {
+            update()
+            timer = PresenceTimer(interval: 2) { [weak self] in self?.update() }
+        } else if !on {
+            timer?.stop()
+            timer = nil
+        }
     }
 
     /// @Published announces every assignment, equal or not, and each announcement redraws every widget watching the
@@ -275,14 +299,25 @@ final class BadgeMonitor: ObservableObject {
     @Published private(set) var trusted = AXIsProcessTrusted()
     /// Called with app paths whose badge appeared or changed.
     var onNewBadge: (([String]) -> Void)?
-    private var timer: Timer?
+    private var timer: AdaptiveTimer?
     private var first = true
 
+    /// Every 1.5 s while the user is about; every 12 s while they are away, not at all while the screen is locked or
+    /// asleep. With badges off or Accessibility not granted a poll is one cheap look and returns, so those cost nothing else.
     private init() {
-        let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.poll() }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        timer = AdaptiveTimer("BadgeMonitor", every: 1.5, idleFactor: 8) { [weak self] in self?.poll() }
         poll()
+        // Turning badges on shouldn't wait for the slow beat.
+        showBadgesSink = Store.shared.$config.map(\.settings.showBadges).removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.poll() }
+        }
+    }
+    private var showBadgesSink: AnyCancellable?
+
+    /// Badges are only read with Accessibility on and "Show badges" on; otherwise there is nothing to follow and the
+    /// poll just keeps an eye on the trust flag, every 10 s, not every 1.5 s.
+    private func retune() {
+        timer?.setBase(trusted && Store.shared.settings.showBadges ? 1.5 : 10)
     }
 
     func requestAccess() {
@@ -297,9 +332,9 @@ final class BadgeMonitor: ObservableObject {
     }
 
     func poll() {
-        IdleStats.hit("BadgeMonitor poll")
         let t = AXIsProcessTrusted()
         if t != trusted { trusted = t }
+        retune()
         guard t, Store.shared.settings.showBadges,
               let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
             if !badges.isEmpty { badges = [:] }

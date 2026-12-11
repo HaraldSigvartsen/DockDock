@@ -25,12 +25,20 @@ final class PresenceTimer {
     private let action: () -> Void
     private var timer: Timer?
     private var token: NSObjectProtocol?
+    private var policyToken: NSObjectProtocol?
 
     init(interval: TimeInterval, tolerance: TimeInterval = 0, action: @escaping () -> Void) {
         self.interval = interval
         self.tolerance = tolerance
         self.action = action
+        IdlePolicy.shared.start()
         token = NotificationCenter.default.addObserver(forName: DockPresence.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.sync(fire: true)
+        }
+        // A lock or sleep stops it, and the unlock fires it once (like a dock coming back); Low Power Mode changes its speed.
+        policyToken = NotificationCenter.default.addObserver(forName: IdlePolicy.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.timer?.invalidate()
+            self?.timer = nil
             self?.sync(fire: true)
         }
         sync(fire: false)
@@ -42,14 +50,16 @@ final class PresenceTimer {
         timer?.invalidate()
         timer = nil
         if let t = token { NotificationCenter.default.removeObserver(t) }
+        if let t = policyToken { NotificationCenter.default.removeObserver(t) }
         token = nil
+        policyToken = nil
     }
 
     private func sync(fire: Bool) {
-        if DockPresence.anyVisible {
+        if DockPresence.anyVisible, !IdlePolicy.suspended {
             guard timer == nil, token != nil else { return }
             if fire { action() }
-            let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            let t = Timer(timeInterval: interval * (IdlePolicy.lowPower ? 2 : 1), repeats: true) { [weak self] _ in
                 IdleStats.hit("PresenceTimer \(self?.interval ?? 0) s")
                 self?.action()
             }
@@ -84,6 +94,8 @@ struct VisibleTimeline<Schedule: TimelineSchedule, Content: View>: View {
     @Environment(\.dockVisible) private var visible
     /// Restarts the schedule after sleep, a clock or time-zone change and midnight (see `ClockEvents`).
     @ObservedObject private var clock = ClockEvents.shared
+    /// A locked screen or sleeping display stops the ticking too (the clock is drawn once, and ticks again after unlock).
+    @ObservedObject private var policy = IdlePolicy.shared
     let schedule: Schedule
     let content: (TimelineTick) -> Content
 
@@ -93,7 +105,7 @@ struct VisibleTimeline<Schedule: TimelineSchedule, Content: View>: View {
     }
 
     var body: some View {
-        if visible {
+        if visible && !policy.suspended {
             TimelineView(schedule) { ctx in content(TimelineTick(date: ctx.date)) }.id(clock.epoch)
         } else {
             content(TimelineTick(date: Date()))

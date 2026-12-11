@@ -903,7 +903,9 @@ struct StatsWidget: View {
                 }
             }
             .frame(height: max(3, size * 0.07))
-            .animation(.easeOut(duration: 0.5), value: v)
+            // Animates only when the bar moves by a visible step (5 %): a smaller change just redraws it. Animating every
+            // 1 % sample kept the dock redrawing at 60 fps for half of every 2 s sample.
+            .animation(.easeOut(duration: 0.35), value: Int((v * 20).rounded()))
         }
     }
 }
@@ -1191,7 +1193,7 @@ final class ClipboardModel: ObservableObject {
     static let shared = ClipboardModel()
     @Published var items: [String] = []
     private var lastChange = NSPasteboard.general.changeCount
-    private var timer: Timer?
+    private var timer: AdaptiveTimer?
     private var users = 0
     /// Longest text kept in the history (about 100 pages); bigger copies are left to the pasteboard alone.
     static let maxItemBytes = 200_000
@@ -1205,21 +1207,18 @@ final class ClipboardModel: ObservableObject {
         users += 1
         guard timer == nil else { return }
         lastChange = NSPasteboard.general.changeCount
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
-        t.tolerance = 0.4
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        // 1 s while the user is about, 6 s while they are away, not at all while the screen is locked or asleep.
+        timer = AdaptiveTimer("Clipboard", every: 1, idleFactor: 6) { [weak self] in self?.poll() }
     }
 
     func release() {
         users = max(0, users - 1)
         guard users == 0 else { return }
-        timer?.invalidate()
+        timer?.stop()
         timer = nil
     }
 
     private func poll() {
-        IdleStats.hit("ClipboardModel poll")
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChange else { return }
         lastChange = pb.changeCount

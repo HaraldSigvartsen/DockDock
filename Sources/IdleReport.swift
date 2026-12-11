@@ -179,6 +179,16 @@ enum IdleReport {
         store.config = bare
         app.orderedControllers.forEach { $0.relayout() }
         scenario("showing, apps only")
+        // One widget at a time, to see which ones cost something while idle (`--idle-report <s> widgets`).
+        guard CommandLine.arguments.contains("widgets") else { return }
+        let base = store.config
+        for kind in [WidgetKind.clock, .date, .stats, .battery, .trash] {
+            var one = base
+            for i in one.profiles.indices { one.profiles[i].items = [.app("/System/Library/CoreServices/Finder.app"), .widget(kind)] }
+            store.config = one
+            app.orderedControllers.forEach { $0.relayout() }
+            scenario("widget \(kind.rawValue)")
+        }
     }
 
     // MARK: Soak

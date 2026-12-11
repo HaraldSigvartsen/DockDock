@@ -143,9 +143,10 @@ enum SelfTestGallery {
         let gallery = WidgetGalleryWindow.shared
         let model = WidgetGalleryModel.shared
         model.choose(.all)
-        // Median of several windows of the app's own wakeups and CPU time (see `SelfTestPerf.read`).
+        // Median of three windows of the app's own wakeups and CPU time (see `SelfTestPerf.read`); long windows, because
+        // wakeups come in whole numbers and the budget (3/s above the closed baseline) is a small one.
         func measure() -> (wakeups: Double, cpu: Double) {
-            guard let r = SelfTestPerf.read() else { return (.nan, .nan) }
+            guard let r = SelfTestPerf.read(count: 3, seconds: 1.2) else { return (.nan, .nan) }
             return (r.wakeups, r.cpuPct)
         }
         func spin(_ seconds: TimeInterval) { SelfTestPerf.spin(seconds) }
