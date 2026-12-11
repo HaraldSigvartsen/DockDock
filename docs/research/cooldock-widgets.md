@@ -150,13 +150,17 @@ breathing, habits), sound widgets, search, and **motion**.
 **Motion kit** `Sources/Widgets/WidgetMotion.swift`: one switch decides whether anything moves
 (`WMMotion.animating`): the dock must be showing, Reduce Motion must be off, and a gallery preview only moves while
 the pointer is over its card. Pieces: `WMLive` (a 24 fps phase clock that does not run otherwise), `.wmRoll` (digit
-roll), `WMRing`, `.wmPop`, `.wmShimmer`, `WMSparkline`, `WMEqualizer`, `WMWeatherIcon`, `WMSweepHand`.
+roll), `WMRing`, `.wmPop`, `.wmShimmer`, `WMSparkline`, `WMEqualizer`, `WMWeatherIcon`, `WMSecondHand`, `WMBatteryGlyph`. Ambient motion (weather, shimmer) plays while the pointer is
+over the tile and for 4 s after the dock appears; graphs, the equaliser and started timers run only while a dock shows.
 
 **Applied to existing widgets** (small edits): Clock and Date digits roll; Analog Clock second hand ticks with a spring;
 Weather tile uses the animated icon; Now Playing gets equaliser bars; Battery fills and shimmers while charging;
-Stats bars use the shared ease.
+Weather's single Open-Meteo request now also carries wind, feels-like, 24 hours and 7 days (no new network call).
 
-**New widgets** are listed in [../WIDGETS.md](../WIDGETS.md) with their data source and permission.
+**18 new widgets** (data source and permission in [../WIDGETS.md](../WIDGETS.md)): Ring Clock, Pixel Clock, Overlap Clock,
+Year Dots, Binary Clock, Forecast, Wind, Agenda, Week Strip, CPU / Memory / Network Graph, Posture, Breathe, Habit
+Tracker, Metronome, Soundscape, Quick Search. Only Forecast and Wind use the internet (the Weather request); Agenda and
+Week Strip use Calendars; Soundscape plays audio (no files, no permission).
 
 ## Notes for the README owner
 
