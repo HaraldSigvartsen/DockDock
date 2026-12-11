@@ -56,6 +56,9 @@ enum SelfTest {
             }
             return (worst, offCentre, startMoves, endMoves, grow)
         }
+        // Layout rounds to device pixels: on a 1× display (a CI runner's virtual screen) that is a whole point, so
+        // the half-pixel rounding steps these checks allow on a Retina screen are twice as large.
+        func slack(_ c: DockController) -> CGFloat { max(1, 2 / max(1, c.state.geo.backingScale)) }
         func controllersMatch() -> Bool { Set(app.controllers.keys) == enabledIDs() }
         var steps: [() -> Void] = []
         func next() {
@@ -179,7 +182,7 @@ enum SelfTest {
             let r = sweep(c)
             // Steps of up to 1 pt are half-pixel rounding of the magnified icons, not sliding. The bar
             // grows on both sides around a fixed centre; how much depends on what is under the cursor.
-            check(r.worst <= 1.01, "no jumps while hovering (largest step per pt: \(r.worst))")
+            check(r.worst <= 1.01 * slack(c), "no jumps while hovering (largest step per pt: \(r.worst))")
             check(r.offCentre <= 1, "bar stays centred while hovering (max off-centre \(r.offCentre) pt; "
                   + "grows \(Int(r.grow.min))–\(Int(r.grow.max)) pt)")
             store.updateDock(first) { $0 = original }
@@ -215,7 +218,7 @@ enum SelfTest {
                       "\(name) dock: bar is as thick as the widest item, widgets capped at 2× icon size (across \(Int(g.crossSize)) pt, icons \(Int(g.size)) pt)")
                 check(f.insetBy(dx: -1, dy: -1).contains(c.expandedRect()), "\(name) dock hover area stays inside its panel")
                 let r = sweep(c)
-                check(r.worst <= 1.01, "\(name) dock: no jumps while hovering (largest step per pt: \(r.worst))")
+                check(r.worst <= 1.01 * slack(c), "\(name) dock: no jumps while hovering (largest step per pt: \(r.worst))")
                 check(r.offCentre <= 1, "\(name) dock: bar stays centred while hovering (max off-centre \(r.offCentre) pt; "
                       + "grows \(Int(r.grow.min))–\(Int(r.grow.max)) pt)")
                 store.updateDock(first) { $0.align = .leading }
@@ -236,7 +239,7 @@ enum SelfTest {
                 check(r.endMoves <= 1, "\(name) dock aligned Bottom: its bottom end never moves while hovering (\(r.endMoves) pt)")
                 // Anchored at its bottom end, the whole growth shows at the top end: near the bar's ends the wave
                 // enters or leaves the bar, so the length changes up to ~1 pt per pt, plus half-pixel rounding.
-                check(r.worst <= 1.51, "\(name) dock aligned Bottom: no jumps while hovering (\(r.worst))")
+                check(r.worst <= 1.51 * slack(c), "\(name) dock aligned Bottom: no jumps while hovering (\(r.worst))")
             }
         }
         // Hover effects on a bottom dock.
@@ -247,7 +250,7 @@ enum SelfTest {
         steps.append {
             guard let c = app.controllers[first] else { return }
             let g = c.state.geo, entries = c.state.entries, r = sweep(c)
-            check(r.worst <= 1.01 && r.offCentre <= 1, "Zoom: no jumps and stays centred (step \(r.worst), off-centre \(r.offCentre))")
+            check(r.worst <= 1.01 * slack(c) && r.offCentre <= 1, "Zoom: no jumps and stays centred (step \(r.worst), off-centre \(r.offCentre))")
             // Pointer on the middle of an app icon: only that icon is bigger.
             var x = g.baseStart + g.pad, probe: (Int, CGFloat)?
             for (i, e) in entries.enumerated() {
@@ -277,7 +280,7 @@ enum SelfTest {
         steps.append {
             guard let c = app.controllers[first] else { return }
             let r = sweep(c)
-            check(r.worst <= 1.01 && r.offCentre <= 1, "Wide wave (4.5×): no jumps and stays centred (step \(r.worst), off-centre \(r.offCentre))")
+            check(r.worst <= 1.01 * slack(c) && r.offCentre <= 1, "Wide wave (4.5×): no jumps and stays centred (step \(r.worst), off-centre \(r.offCentre))")
             store.updateDock(first) { $0.hoverEffect = .none }
         }
         steps.append {
