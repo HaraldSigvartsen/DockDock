@@ -4,6 +4,24 @@ import SwiftUI
 // the next hours and the coming days. Still one request per city every 15 minutes, still only while a weather widget
 // is on a dock (WeatherModel.swift is in Widgets.swift); the Forecast widget reads the same reading.
 
+extension WeatherModel.Reading {
+    /// Every number inside what a thermometer or anemometer can say (±100 °C, 0…500 km/h, 0…100 %), so a damaged saved
+    /// reading or a silly server answer can't make `Int(x.rounded())` crash the tile.
+    func clamped() -> WeatherModel.Reading {
+        func c(_ x: Double, _ lo: Double = -100, _ hi: Double = 100) -> Double { x.isFinite ? min(hi, max(lo, x)) : 0 }
+        var r = self
+        r.temp = c(temp)
+        r.feelsLike = feelsLike.map { c($0) }
+        r.wind = wind.map { c($0, 0, 500) }
+        r.windDirection = windDirection.map { c($0, 0, 360) }
+        r.hourly = hourly.map { var h = $0; h.temp = c(h.temp); h.precip = c(h.precip, 0, 100); return h }
+        r.daily = daily.map {
+            var d = $0; d.high = c(d.high); d.low = c(d.low); d.precip = c(d.precip, 0, 100); d.uv = d.uv.map { c($0, 0, 100) }; return d
+        }
+        return r
+    }
+}
+
 struct WMHour: Codable, Equatable {
     var time: Date
     var temp: Double
@@ -100,7 +118,7 @@ enum WMWeatherFeed {
                                        uv: d.uv_index_max.flatMap { i < $0.count ? $0[i] : nil }))
             }
         }
-        return out
+        return out.clamped()
     }
 
     /// Compass word for a wind direction in degrees ("N", "NE" …).

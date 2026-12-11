@@ -658,7 +658,7 @@ final class WeatherModel: ObservableObject {
     private init() {
         // The last readings survive a relaunch, so the tile has something to show before (or without) the network.
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
-           let saved = try? JSONDecoder().decode([String: Reading].self, from: data) { readings = saved }
+           let saved = try? JSONDecoder().decode([String: Reading].self, from: data) { readings = saved.mapValues { $0.clamped() } }
     }
 
     func reading(for city: String) -> Reading? {

@@ -1000,9 +1000,10 @@ final class DockController: NSObject {
               let menu = host.menu(for: event), !menu.items.isEmpty else { return false }
         let L = computeLayout(entries: state.entries, g: state.geo, mag: state.mag)
         let index = L.hoveredIndex.flatMap { $0 < state.entries.count ? $0 : nil }
-        if let i = index, let app = runningApp(state.entries[i]) { DockMenuWindows.insert(into: menu, app: app) }
+        var listed: [WPWindow]?
+        if let i = index, let app = runningApp(state.entries[i]) { listed = DockMenuWindows.insert(into: menu, app: app) }
         if let i = index, let app = runningApp(state.entries[i]) {
-            WindowLayoutMenu.insert(into: menu, app: app, enabled: settings.windowLayout)
+            WindowLayoutMenu.insert(into: menu, app: app, enabled: settings.windowLayout, listed: listed)
         }
         if let i = index, let app = runningApp(state.entries[i]) {
             AppRecents.insert(into: menu, bundleID: app.bundleIdentifier, appURL: app.bundleURL)

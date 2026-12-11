@@ -67,6 +67,9 @@ enum DockURL {
 }
 
 enum DockURLHandler {
+    @MainActor private static var lastToggle = Date.distantPast
+    static let toggleMinInterval: TimeInterval = 1
+
     @MainActor static func handle(_ urls: [URL]) {
         guard Store.shared.settings.allowURLCommands else {
             urlLog.info("ignored \(urls.count, privacy: .public) link(s): turned off in Settings")
@@ -81,6 +84,10 @@ enum DockURLHandler {
     @MainActor private static func run(_ cmd: DockURLCommand) {
         switch cmd {
         case .toggleDocks:
+            // A looping Shortcut or a page opening the link over and over must not flicker the docks.
+            let now = Date()
+            guard now.timeIntervalSince(lastToggle) >= toggleMinInterval else { urlLog.info("toggle ignored: too soon after the last one"); return }
+            lastToggle = now
             AppDelegate.shared?.toggleAllDocks()
             urlLog.info("toggle")
         case .profile(let ref, let dockName):
@@ -90,6 +97,7 @@ enum DockURLHandler {
             if let dockName {
                 target = docks.first { $0.name.lowercased() == dockName.lowercased() }?.id
                 guard target != nil else { urlLog.info("no dock named like that"); return }
+                guard docks.first(where: { $0.id == target })?.allowProfileSwitch == true else { urlLog.info("that dock doesn't switch profiles"); return }
             } else {
                 target = AppDelegate.shared?.profileTarget() ?? docks.first?.id
             }

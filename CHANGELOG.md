@@ -5,6 +5,7 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 ## Unreleased
 
+- **Right-click menu stays quick on a hung app.** Move & Resize reuses the window list the menu already read and stops at the first "can't complete" answer instead of asking three more times (up to 1.8 s on the main thread). Also: weather readings (live or saved) are clamped to ±100 so a damaged value can't crash launch; the CPU meter can't underflow when a tick counter wraps; `dockdock://profile/…?dock=` respects a dock's "allow profile switching" setting and `dockdock://toggle` is limited to once a second; focusing a window from the menu or previews waits at most 0.6 s on a hung app.
 - **Window clearance waits for the mouse.** A window check that landed while a mouse button was down (a drag or resize by hand) could still move the window; every check now waits in 0.25 s steps (at most 40, then gives up and leaves it to the mouse-up check).
 - **A stuck `defaults` or `killall` can't freeze the dock.** The calls that hide and restore the macOS Dock now stop after 5 s each (counted as a failure) instead of blocking the main thread, also on quit.
 - **Config backups prune by their date, not file time.** Copies keep the source's file time, so the newest backup could be the first to go. Pruning now goes by the date in the name, never removes the backup just made, and the first launch of each version keeps the config as it was in `config.json.bak-pre-<version>` (never pruned).

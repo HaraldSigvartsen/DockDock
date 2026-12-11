@@ -129,8 +129,11 @@ enum DockMenuPlacement {
 enum DockMenuWindows {
     static let limit = 12
 
-    static func insert(into menu: NSMenu, app: NSRunningApplication) {
-        guard AXIsProcessTrusted(), let list = WPWindowSource.axWindows(pid: app.processIdentifier), !list.isEmpty else { return }
+    /// Returns the windows it read (nil when it couldn't ask), so the Move & Resize entry can reuse them.
+    @discardableResult
+    static func insert(into menu: NSMenu, app: NSRunningApplication) -> [WPWindow]? {
+        guard AXIsProcessTrusted(), let list = WPWindowSource.axWindows(pid: app.processIdentifier) else { return nil }
+        guard !list.isEmpty else { return list }
         let name = app.localizedName ?? "Window"
         // Below the "App name" header when the menu shows one.
         var at = menu.items.count > 1 && menu.items[0].title == name && menu.items[1].isSeparatorItem ? 2 : 0
@@ -143,6 +146,7 @@ enum DockMenuWindows {
             at += 1
         }
         menu.insertItem(.separator(), at: at)
+        return list
     }
 
     static func title(_ t: String, minimized: Bool) -> String {

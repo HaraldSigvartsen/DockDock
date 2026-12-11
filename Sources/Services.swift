@@ -146,7 +146,7 @@ final class SystemMonitor: ObservableObject {
         let user = UInt64(info.cpu_ticks.0), sys = UInt64(info.cpu_ticks.1)
         let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
         let used = user + sys + nice, total = used + idle
-        if let last = lastTicks, total > last.total {
+        if let last = lastTicks, total > last.total, used >= last.used {
             set(\.cpu, (Double(used - last.used) / Double(total - last.total) * 100).rounded() / 100)
         }
         lastTicks = (used, total)

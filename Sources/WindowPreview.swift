@@ -915,7 +915,10 @@ enum WPWindowSource {
         }
         app?.activate(options: [])
         if w.ax != nil {
-            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            // A hung app must not hold the main thread for the default 6 s.
+            let appEl = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(appEl, 0.6)
+            AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         }
         if let ax = w.ax { AXUIElementPerformAction(ax, kAXRaiseAction as CFString) }
     }

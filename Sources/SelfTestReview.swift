@@ -8,6 +8,22 @@ enum SelfTestReview {
         mouseHold(check)
         dockToolTimeout(check)
         backupPruning(check)
+        weatherClamp(check)
+    }
+
+    static func weatherClamp(_ check: (Bool, String) -> Void) {
+        var r = WeatherModel.Reading(temp: 1e300, code: 1, fetched: Date())
+        r.feelsLike = -1e30; r.wind = 1e19; r.hourly = [WMHour(time: Date(), temp: 5e20, code: 0, precip: 900)]
+        r.daily = [WMDay(date: Date(), high: 1e40, low: -1e40, code: 0, precip: -5, sunrise: nil, sunset: nil, uv: 1e9)]
+        let c = r.clamped()
+        check(c.temp == 100 && c.feelsLike == -100 && c.wind == 500 && c.hourly[0].temp == 100 && c.hourly[0].precip == 100
+              && c.daily[0].high == 100 && c.daily[0].low == -100 && c.daily[0].precip == 0 && c.daily[0].uv == 100
+              && Int(c.temp.rounded()) == 100,
+              "weather readings are clamped to ±100 so Int(temp.rounded()) can't trap")
+        let ok = WeatherModel.Reading(temp: 12.4, code: 3, fetched: Date())
+        check(ok.clamped() == ok, "a normal weather reading passes the clamp unchanged")
+        let json = #"{"current":{"temperature_2m":1e300,"weather_code":2},"utc_offset_seconds":0}"#
+        check(WMWeatherFeed.decode(Data(json.utf8), fetched: Date())?.temp == 100, "WMWeatherFeed.decode clamps an absurd temperature")
     }
 
     static func backupPruning(_ check: (Bool, String) -> Void) {

@@ -184,16 +184,26 @@ enum WindowLayout {
     }
 
     /// The window an app's menu acts on: the focused one, else the main one, else the first open standard window.
-    static func targetWindow(of app: NSRunningApplication) -> AXUIElement? {
+    /// `listed` is the window list the menu already fetched (DockMenuWindows), so it isn't asked for again. The first
+    /// answer of "can't complete" (a hung app, 0.6 s each) ends the search: the right-click menu runs on the main thread.
+    static func targetWindow(of app: NSRunningApplication, listed: [WPWindow]? = nil) -> AXUIElement? {
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(ax, 0.6)
         for name in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            if let w = attr(ax, name), CFGetTypeID(w) == AXUIElementGetTypeID() {
+            let (w, err) = attrResult(ax, name)
+            if err == .cannotComplete { return nil }
+            if let w, CFGetTypeID(w) == AXUIElementGetTypeID() {
                 let el = w as! AXUIElement
                 if isLayoutWindow(el) { return el }
             }
         }
-        for el in (attr(ax, kAXWindowsAttribute) as? [AXUIElement]) ?? [] where isLayoutWindow(el) { return el }
+        let all: [AXUIElement]
+        if let listed { all = listed.compactMap(\.ax) } else {
+            let (v, err) = attrResult(ax, kAXWindowsAttribute)
+            if err == .cannotComplete { return nil }
+            all = (v as? [AXUIElement]) ?? []
+        }
+        for el in all where isLayoutWindow(el) { return el }
         return nil
     }
 
@@ -279,6 +289,12 @@ enum WindowLayout {
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
     }
+
+    private static func attrResult(_ el: AXUIElement, _ name: String) -> (CFTypeRef?, AXError) {
+        var v: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(el, name as CFString, &v)
+        return (err == .success ? v : nil, err)
+    }
 }
 
 // MARK: - Right-click menu
@@ -286,8 +302,9 @@ enum WindowLayout {
 /// "Move & Resize ▸" in a running app's menu, after its window list. Hidden without Accessibility, when the app
 /// has no window to move, or with the setting off (Settings ▸ General ▸ Window layout).
 enum WindowLayoutMenu {
-    static func insert(into menu: NSMenu, app: NSRunningApplication, enabled: Bool) {
-        guard enabled, WindowLayout.available, let window = WindowLayout.targetWindow(of: app) else { return }
+    /// `listed`: the windows DockMenuWindows already read for this menu, reused instead of asking the app again.
+    static func insert(into menu: NSMenu, app: NSRunningApplication, enabled: Bool, listed: [WPWindow]? = nil) {
+        guard enabled, WindowLayout.available, let window = WindowLayout.targetWindow(of: app, listed: listed) else { return }
         let sub = NSMenu(title: "Move & Resize")
         for (gi, group) in WindowLayoutAction.menuGroups.enumerated() {
             if gi > 0 { sub.addItem(.separator()) }
