@@ -133,7 +133,7 @@ enum DockLayout {
         // Across the bar: the bar, room for magnified/lifted icons, then the hover labels (beside the icons in
         // a vertical dock) and the profile strip (above or below the bar in a vertical dock).
         let depth = vertical
-            ? (g.distance + g.barThickness + (g.magSize - g.size) + 10 + (d.showLabels ? 260 : 24)).rounded()
+            ? (g.distance + g.barThickness + (g.magSize - g.size) + 10 + (d.showLabels ? 260 : (profileCount > 1 ? 150 : 24))).rounded()
             : (g.distance + g.barThickness + (g.magSize - g.size) + g.labelSpace + g.stripHeight + 10).rounded()
         g.panelSize = vertical ? CGSize(width: depth, height: length) : CGSize(width: length, height: depth)
 

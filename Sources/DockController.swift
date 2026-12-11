@@ -74,7 +74,20 @@ struct DockGeometry: Equatable {
     /// the pills (the panel is narrow), capped so the strip never outgrows the panel.
     var stripHeight: CGFloat { DockGeometry.stripLength(profiles: profileCount, vertical: vertical, panelLength: panelLength) }
     /// Widest the strip may be across the bar: a vertical dock's panel is narrow, so long names are cut to fit.
-    var stripMaxWidth: CGFloat? { vertical ? max(40, panelSize.width - distance - 4) : nil }
+    var stripMaxWidth: CGFloat? { vertical ? max(40, panelSize.width - distance - barThickness - (magSize - size) - 14) : nil }
+
+    /// Where a vertical dock's profile strip goes: its start along the bar (`y`, from the panel's top) and how far from
+    /// the screen edge (`away`). Above the bar's top end (below the bottom end of a top-aligned bar) when that fits
+    /// inside the panel, the other end if only that fits, otherwise beside the bar, past the room its icons grow into.
+    func verticalStripSpot(height strip: CGFloat) -> (y: CGFloat, away: CGFloat) {
+        let growth = align == .center ? maxGrowth / 2 : maxGrowth
+        let above = baseStart - growth - 6 - strip
+        let below = baseStart + baseLength + growth + 6
+        let fitsAbove = above >= 0, fitsBelow = below + strip <= panelSize.height
+        if align == .leading ? fitsBelow : fitsAbove { return (align == .leading ? below : above, distance) }
+        if align == .leading ? fitsAbove : fitsBelow { return (align == .leading ? above : below, distance) }
+        return (min(max(0, baseStart), max(0, panelSize.height - strip)), distance + barThickness + (magSize - size) + 12)
+    }
 
     static let stripRow: CGFloat = 25
     static func stripLength(profiles: Int, vertical: Bool, panelLength: CGFloat) -> CGFloat {

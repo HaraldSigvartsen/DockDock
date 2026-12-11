@@ -241,12 +241,8 @@ struct DockRootView: View {
     @ViewBuilder private func stripView(_ s: DockEnv, g: DockGeometry) -> some View {
         let strip = ProfileStrip(theme: s.theme, dockID: state.dockID, vertical: g.vertical, maxWidth: g.stripMaxWidth)
         if g.vertical {
-            let growth = g.align == .center ? g.maxGrowth / 2 : g.maxGrowth
-            let wanted = s.dock.align == .leading
-                ? g.baseStart + g.baseLength + growth + 6
-                : g.baseStart - growth - 6 - g.stripHeight
-            let y = min(max(0, wanted), max(0, g.panelSize.height - g.stripHeight))
-            strip.offset(s.edge.offset(main: y, away: g.distance))
+            let spot = g.verticalStripSpot(height: g.stripHeight)
+            strip.offset(s.edge.offset(main: spot.y, away: spot.away))
         } else {
             let shift = g.distance + g.barThickness + (g.magSize - g.size) + g.labelSpace - 2
             strip
@@ -1022,25 +1018,37 @@ struct ProfileStrip: View {
     var maxWidth: CGFloat? = nil
     @ObservedObject var store = Store.shared
 
+    /// Pill width: the widest name (all pills match in a column), at most what the panel leaves.
+    static func pillWidth(names: [String], maxWidth: CGFloat?) -> CGFloat {
+        let widest = names.map { LabelFit.textWidth($0, size: 11, weight: .semibold) }.max() ?? 0
+        let w = widest + 20
+        guard let maxWidth else { return w }
+        return min(w, max(40, maxWidth - 6))
+    }
+
     var body: some View {
         let current = store.profile(forDock: dockID).id
+        let pill = ProfileStrip.pillWidth(names: store.config.profiles.map(\.name), maxWidth: maxWidth)
         let pills = ForEach(store.config.profiles) { p in
                 let on = p.id == current
                 Text(p.name)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 10).padding(.vertical, 4)
+                    .frame(width: vertical ? pill : nil)
                     .foregroundStyle(on ? Color.white : Color.primary)
                     .background(Capsule().fill(on ? theme.accent.color : Color.primary.opacity(0.08)))
                     .contentShape(Capsule())
                     .onTapGesture { withAnimation(.spring(duration: 0.3)) { store.setProfile(p.id, forDock: dockID) } }
+                    .accessibilityLabel("Profile \(p.name)")
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         Group {
             if vertical { VStack(spacing: 3) { pills } } else { HStack(spacing: 3) { pills } }
         }
         .padding(3)
-        .frame(maxWidth: maxWidth)
         .background(ThemedBackground(theme: theme.background == .transparent ? Theme.presets[3] : theme, radius: 14))
-        .fixedSize(horizontal: maxWidth == nil, vertical: true)
+        .fixedSize()
     }
 }

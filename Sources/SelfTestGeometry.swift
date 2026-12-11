@@ -47,6 +47,7 @@ enum SelfTestGeometry {
 
     static func run(_ check: (Bool, String) -> Void) {
         layoutMatrix(check)
+        profileStrip(check)
         labels(check)
         entries(check)
         fallback(check)
@@ -222,6 +223,44 @@ enum SelfTestGeometry {
                   && hit.contains(NSPoint(x: bar.midX, y: screen.frame.minY)) && !bar.contains(NSPoint(x: bar.midX, y: screen.frame.minY)),
                   "edge: the pointer pressed against the bottom screen edge counts as on the dock, not only on the bar 6 pt above it")
         }
+    }
+
+    // MARK: Profile strip on side docks
+
+    private static func profileStrip(_ check: (Bool, String) -> Void) {
+        let names = ["Main", "Focus", "Presentation", "Evening", "Meetings", "Development", "Weekend", "A profile with a very long name indeed"]
+        var failures: [String] = []
+        var beside = 0, plans = 0
+        for scr in screens {
+            for edge in [DockEdge.left, .right] {
+                for align in [DockAlign.leading, .center, .trailing] {
+                    for n in [0, 3, 14, 60] {
+                        for labels in [true, false] {
+                            let d = dock(edge: edge, align: align, labels: labels)
+                            let p = DockLayout.plan(dock: d, profile: profile(n), running: [], profileCount: names.count,
+                                                    frame: scr.frame, visible: scr.visible, floatPos: .standard)
+                            let g = p.geo
+                            plans += 1
+                            let h = g.stripHeight
+                            let w = ProfileStrip.pillWidth(names: names, maxWidth: g.stripMaxWidth) + 6
+                            let spot = g.verticalStripSpot(height: h)
+                            let tag = "\(scr.name), \(edge.rawValue)/\(align.rawValue), \(n) items, labels \(labels)"
+                            // Inside the panel, along the bar and across it.
+                            if spot.y < -0.01 || spot.y + h > g.panelSize.height + 0.01 { failures.append("strip outside the panel along the bar: \(tag) y \(spot.y) h \(h)") }
+                            if spot.away < 0 || spot.away + w > g.panelSize.width + 0.01 { failures.append("strip outside the panel across the bar: \(tag) away \(spot.away) w \(w) panel \(g.panelSize.width)") }
+                            // Not over the icons: past the bar along the edge, or past its thickness and its growth across it.
+                            let growth = g.align == .center ? g.maxGrowth / 2 : g.maxGrowth
+                            let alongClear = spot.y + h <= g.baseStart - growth + 0.01 || spot.y >= g.baseStart + g.baseLength + growth - 0.01
+                            let acrossClear = spot.away >= g.distance + g.barThickness + (g.magSize - g.size) - 0.01
+                            if spot.away > g.distance + 0.01 { beside += 1 }
+                            if !p.entries.isEmpty && !alongClear && !acrossClear { failures.append("strip over the icons: \(tag) y \(spot.y) away \(spot.away)") }
+                        }
+                    }
+                }
+            }
+        }
+        check(failures.isEmpty, "profile strip: with 8 profiles on left and right docks it stays inside the panel and off the icons (\(plans) layouts, \(beside) beside the bar)")
+        for f in failures.prefix(8) { print("      \(f)") }
     }
 
     // MARK: Hover labels

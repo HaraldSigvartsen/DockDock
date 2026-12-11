@@ -73,8 +73,8 @@ enum LabelFit {
     static let margin: CGFloat = 6
 
     /// The text as the label draws it (12 pt medium).
-    static func textWidth(_ text: String) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width)
+    static func textWidth(_ text: String, size: CGFloat = 12, weight: NSFont.Weight = .medium) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
     }
 
     /// The pill's width for `text`, capped.
