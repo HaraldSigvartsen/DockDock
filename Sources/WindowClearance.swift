@@ -51,6 +51,9 @@ struct ClearanceZone: Equatable {
     var edge: DockEdge
     /// The line windows end at: a y value for bottom/top docks, an x value for left/right docks.
     var boundary: CGFloat
+    /// The dock's resting bar itself (AppKit screen coordinates, widgets and the profile button included). Popups and
+    /// palettes are tested against this rect, not against the whole edge; nil falls back to the whole edge.
+    var bar: CGRect? = nil
 
     /// The zone a dock's resting bar (AppKit screen coordinates) reserves on a display.
     /// The whole edge is reserved, not only the stretch the bar covers: like the macOS Dock, a short or
@@ -65,7 +68,7 @@ struct ClearanceZone: Equatable {
         case .right: boundary = bar.minX - gap
         case .floating: return nil
         }
-        return ClearanceZone(screen: screen, visible: visible, edge: edge, boundary: boundary)
+        return ClearanceZone(screen: screen, visible: visible, edge: edge, boundary: boundary, bar: bar)
     }
 }
 
@@ -89,6 +92,11 @@ enum WindowClearanceMath {
     /// A snapped window isn't trimmed below this length (it is moved instead); and a screen with less room than
     /// this above the dock is left alone.
     static let minLength: CGFloat = 160
+    /// How far a popup may come near the dock's resting bar sideways before it counts as overlapping it: the gap plus the
+    /// theme's border and glow around the glass.
+    static let barMargin: CGFloat = 10
+    /// A popup or palette smaller than this on either side is a tooltip or a drag handle, not a window to move.
+    static let minAuxiliarySide: CGFloat = 40
     private static let eps: CGFloat = 0.5
 
     /// Positions measured along the line from the dock's screen edge towards the opposite edge ("depth").
@@ -124,6 +132,15 @@ enum WindowClearanceMath {
         }
     }
 
+    /// Whether `r` reaches over the dock's bar (plus the margin) along the dock's edge. The depth was checked by the caller.
+    private static func alongBar(_ r: CGRect, _ bar: CGRect, _ edge: DockEdge) -> Bool {
+        switch edge {
+        case .bottom, .top: return r.maxX > bar.minX - barMargin && r.minX < bar.maxX + barMargin
+        case .left, .right: return r.maxY > bar.minY - barMargin && r.minY < bar.maxY + barMargin
+        case .floating: return false
+        }
+    }
+
     /// True when the window spans a whole display, menu bar area included.
     static func coversDisplay(_ w: CGRect, _ screen: CGRect) -> Bool {
         w.minX <= screen.minX + 1 && w.maxX >= screen.maxX - 1 && w.minY <= screen.minY + 1 && w.maxY >= screen.maxY - 1
@@ -134,9 +151,16 @@ enum WindowClearanceMath {
     /// `external` is true when another app placed the window (no mouse button was involved): padded tiles then count as
     /// snapped too. `coverIsFullScreen` is false for a window that has a title bar's buttons: with the menu bar hidden
     /// the usable area is the whole display, so a window a manager maximised covers it all and is not full screen.
+    /// `kind` is `.standard` for ordinary windows (the whole edge is reserved) and anything else for popups, palettes and
+    /// dialogs (reminder pop-ups, floating panels): those are only moved, and only when they reach the dock's own rect.
     static func decide(_ w: CGRect, zones: [ClearanceZone], canResize: Bool = true, external: Bool = false,
-                       coverIsFullScreen: Bool = true) -> ClearanceDecision {
+                       coverIsFullScreen: Bool = true, kind: Kind = .standard) -> ClearanceDecision {
         guard w.width > 0, w.height > 0, !w.isInfinite, !w.isNull else { return ClearanceDecision(frame: nil, action: "no usable frame") }
+        let popup = kind == .auxiliary || kind == .dialog
+        let canResize = canResize && !popup
+        if popup, w.width < minAuxiliarySide || w.height < minAuxiliarySide {
+            return ClearanceDecision(frame: nil, action: "too small to be a window (tooltip or handle)")
+        }
         var r = w
         var actions: [String] = []
         var why = "clear of the dock"
@@ -148,11 +172,12 @@ enum WindowClearanceMath {
                 return ClearanceDecision(frame: nil, action: "covers the whole display (full screen)")
             }
             guard let d = depths(r, z), d.near < d.boundary - eps else { continue }
+            if popup, let bar = z.bar, !alongBar(r, bar, z.edge) { why = "not overlapping the dock's rect"; continue }
             let room = d.limit - d.boundary
             guard room >= minLength else { why = "less than \(Int(minLength)) pt of room above the dock"; continue }
             let h = d.far - d.near
-            let snapped = abs(d.near - d.rest) <= tolerance
-                || (external && abs(d.near - d.rest) <= externalTolerance && abs(d.limit - d.far) <= externalTolerance)
+            let snapped = !popup && (abs(d.near - d.rest) <= tolerance
+                || (external && abs(d.near - d.rest) <= externalTolerance && abs(d.limit - d.far) <= externalTolerance))
             let near: CGFloat, far: CGFloat, how: String
             if canResize, snapped, d.far - d.boundary >= minLength {
                 // Filled or snapped to the dock's edge: pull that edge back, keep the other one where it is.
@@ -191,13 +216,61 @@ enum WindowClearanceMath {
     }
 
     /// Which windows are corrected: ordinary windows (and ones with no subrole, which some toolkits report) are
-    /// moved and trimmed, dialogs only moved; palettes, sheets and system windows are left alone.
-    enum Kind: Equatable { case standard, dialog, skip }
+    /// moved and trimmed; dialogs and every other kind of free-standing window (floating panels, reminder pop-ups, system
+    /// dialogs of an app) are only moved; sheets and drawers belong to a parent window and are left alone.
+    enum Kind: Equatable { case standard, dialog, auxiliary, skip }
     static func kind(subrole: String?) -> Kind {
         switch subrole {
         case nil, "AXStandardWindow", "AXUnknown", "": return .standard
         case "AXDialog": return .dialog
-        default: return .skip
+        case "AXSheet", "AXDrawer": return .skip
+        default: return .auxiliary   // AXFloatingWindow, AXSystemDialog, AXSystemFloatingWindow, anything new
+        }
+    }
+}
+
+/// Which apps and windows the service looks at, besides the subrole. Pure, so the tests can pin the rules.
+enum ClearanceScope {
+    /// The macOS Dock's window level (20): windows at or below it can end up under a dock of ours, which uses it. Above it
+    /// are menus, status items, banners, alerts and the screen saver, which draw over the dock anyway.
+    static var dockLevel: Int { Int(CGWindowLevelForKey(.dockWindow)) }
+
+    /// An ordinary or accessory app is watched (reminder pop-ups may come from an agent without a Dock icon); the system's
+    /// own agents (Dock, SystemUIServer, Control Center, Notification Center, Spotlight, loginwindow, the screen saver)
+    /// are not. Apple's accessory apps all count as system UI; Apple's regular apps (Finder, Safari) are watched.
+    static func watchable(policy: NSApplication.ActivationPolicy, bundleID: String?) -> Bool {
+        switch policy {
+        case .regular: return true
+        case .accessory: return !(bundleID ?? "").hasPrefix("com.apple.")
+        default: return false
+        }
+    }
+
+    static func watchable(_ app: NSRunningApplication) -> Bool {
+        app.processIdentifier != getpid() && watchable(policy: app.activationPolicy, bundleID: app.bundleIdentifier)
+    }
+
+    /// Why a window at this window-list level is left alone, or nil when it may be moved.
+    static func levelReason(layer: Int) -> String? {
+        if layer < 0 { return "level \(layer) is below the windows (desktop)" }
+        if layer > dockLevel { return "level \(layer) is above the dock's (menus, status items, banners)" }
+        return nil
+    }
+
+    /// The window-list level of the window an Accessibility frame (top-left based, like the list) belongs to.
+    static func layer(pid: pid_t, frame f: CGRect, in listed: [FullScreenWatch.Window]) -> Int? {
+        listed.first { $0.pid == pid && abs($0.frame.minX - f.minX) <= 2 && abs($0.frame.minY - f.minY) <= 2
+            && abs($0.frame.width - f.width) <= 2 && abs($0.frame.height - f.height) <= 2 }?.layer
+    }
+
+    /// Every window on screen with its level (no permission needed).
+    static func onScreenWindows() -> [FullScreenWatch.Window] {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return info.compactMap { d in
+            guard let pid = d[kCGWindowOwnerPID as String] as? Int, let layer = d[kCGWindowLayer as String] as? Int,
+                  let b = d[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+            return FullScreenWatch.Window(pid: pid_t(pid), owner: d[kCGWindowOwnerName as String] as? String ?? "", layer: layer, frame: r,
+                                          number: d[kCGWindowNumber as String] as? Int ?? 0)
         }
     }
 }
@@ -211,6 +284,8 @@ final class WindowClearance {
         /// without the displays that show a full-screen app.
         var zones: [ClearanceZone]
         var primaryTop: CGFloat
+        /// Every window on screen with its level (only read when asked: the once-a-second list watch already has one).
+        var listed: [FullScreenWatch.Window] = []
     }
 
     private struct Facts {
@@ -362,7 +437,7 @@ final class WindowClearance {
     // MARK: Events (main thread)
 
     private func appAppeared(_ app: NSRunningApplication, delays: [Double], why: String) {
-        guard app.activationPolicy == .regular, app.processIdentifier != getpid() else { return }
+        guard ClearanceScope.watchable(app) else { return }
         let pid = app.processIdentifier
         queue.async { [weak self] in self?.observe(pid: pid, attempt: 0) }
         recheck(pid, at: delays, why: why)
@@ -388,9 +463,9 @@ final class WindowClearance {
         clearanceLog.debug("event \(notification, privacy: .public)")
         if !pending.contains(where: { CFEqual($0, element) }) { pending.append(element) }
         if notification == kAXWindowCreatedNotification as String {
-            // Apps often place a new window a moment after creating it.
+            // Apps often place a new window a moment after creating it, and a pop-up may be placed again once its content is laid out.
             var pid: pid_t = 0
-            if AXUIElementGetPid(element, &pid) == .success { recheck(pid, at: [0.7, 2], why: "window created") }
+            if AXUIElementGetPid(element, &pid) == .success { recheck(pid, at: [0.1, 0.5, 1.5, 4], why: "window created") }
         }
         scheduleFlush(after: 0.08)
     }
@@ -417,8 +492,11 @@ final class WindowClearance {
                     var pid: pid_t = 0
                     if AXUIElementGetPid(element, &pid) == .success { self.registerWindow(pid, element) }
                     self.check(element, snap, why: "window event", motion: true)
-                } else if let w = self.attr(element, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
-                    self.check(w as! AXUIElement, snap, why: "app event", motion: true)
+                } else {
+                    // An app-level event (activated, shown, focus changed): look at all of the app's windows, not only the
+                    // focused one, because a pop-up (a reminder) usually isn't focused.
+                    var pid: pid_t = 0
+                    if AXUIElementGetPid(element, &pid) == .success { self.checkWindows(of: pid, why: "app event", motion: true) }
                 }
             }
         }
@@ -439,7 +517,7 @@ final class WindowClearance {
         }
         let me = getpid()
         let pids = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isHidden && $0.processIdentifier != me }
+            .filter { ClearanceScope.watchable($0) && !$0.isHidden && $0.processIdentifier != me }
             .map(\.processIdentifier)
         queue.async { [weak self] in
             guard let self else { return }
@@ -457,17 +535,19 @@ final class WindowClearance {
     /// haven't seen gets an Accessibility look, which then settles and corrects like any other.
     func windowListSeen(_ windows: [FullScreenWatch.Window]) {
         guard started, !zones.isEmpty, wasTrusted else { return }
-        let snap = makeSnapshot()
+        let snap = makeSnapshot(withList: false)
         guard !snap.zones.isEmpty else { listWatch = WindowListWatch(); return }
         let me = getpid()
+        // Ordinary windows (level 0) and floating panels, modal panels and pop-ups up to the dock's own level.
         let entries: [WindowListWatch.Entry] = windows.compactMap { w in
-            guard w.layer == 0, w.number != 0, w.pid != me else { return nil }
+            guard ClearanceScope.levelReason(layer: w.layer) == nil, w.number != 0, w.pid != me else { return nil }
             let f = w.frame   // top-left based
             return WindowListWatch.Entry(number: w.number, pid: w.pid,
-                                         frame: CGRect(x: f.minX, y: snap.primaryTop - f.maxY, width: f.width, height: f.height))
+                                         frame: CGRect(x: f.minX, y: snap.primaryTop - f.maxY, width: f.width, height: f.height),
+                                         layer: w.layer)
         }
         for pid in listWatch.pidsToCheck(entries, zones: snap.zones)
-        where NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular {
+        where NSRunningApplication(processIdentifier: pid).map(ClearanceScope.watchable) == true {
             clearanceLog.debug("window list: \(self.logName(pid), privacy: .public) has a window reaching into the dock strip")
             recheck(pid, at: [0.05], why: "window list", motion: true)
         }
@@ -478,7 +558,7 @@ final class WindowClearance {
     private func observeAll() {
         let me = getpid()
         let pids = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.processIdentifier != me }.map(\.processIdentifier)
+            .filter { ClearanceScope.watchable($0) && $0.processIdentifier != me }.map(\.processIdentifier)
         queue.async { [weak self] in for pid in pids { self?.observe(pid: pid, attempt: 0) } }
     }
 
@@ -495,7 +575,7 @@ final class WindowClearance {
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         var created = false
         for n in [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification,
-                  kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowDeminiaturizedNotification] {
+                  kAXApplicationShownNotification, kAXApplicationActivatedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowDeminiaturizedNotification] {
             let err = AXObserverAddNotification(obs, element, n as CFString, refcon)
             if n == kAXWindowCreatedNotification { created = err == .success || err == .notificationAlreadyRegistered }
         }
@@ -532,7 +612,7 @@ final class WindowClearance {
         Thread.isMainThread ? makeSnapshot() : DispatchQueue.main.sync { makeSnapshot() }
     }
 
-    private func makeSnapshot() -> Snapshot {
+    private func makeSnapshot(withList: Bool = true) -> Snapshot {
         let screens = NSScreen.screens
         let live: [ClearanceZone] = zones.compactMap { z in
             guard let s = screens.first(where: { $0.frame == z.screen }) else { return nil }
@@ -542,7 +622,8 @@ final class WindowClearance {
             z.visible = s.visibleFrame
             return z
         }
-        return Snapshot(zones: live, primaryTop: screens.first?.frame.maxY ?? 0)
+        return Snapshot(zones: live, primaryTop: screens.first?.frame.maxY ?? 0,
+                        listed: withList && !live.isEmpty ? ClearanceScope.onScreenWindows() : [])
     }
 
     private func checkWindows(of pid: pid_t, why: String, motion: Bool = false) {
@@ -561,7 +642,7 @@ final class WindowClearance {
         }
     }
 
-    private func inspect(_ win: AXUIElement, primaryTop top: CGFloat) -> Inspection {
+    private func inspect(_ win: AXUIElement, primaryTop top: CGFloat, listed: [FullScreenWatch.Window]) -> Inspection {
         AXUIElementSetMessagingTimeout(win, 0.3)
         var pid: pid_t = 0
         guard AXUIElementGetPid(win, &pid) == .success else { return .skipped(app: "?", reason: "no process") }
@@ -577,6 +658,13 @@ final class WindowClearance {
         if (attr(win, "AXFullScreen") as? Bool) == true { return .skipped(app: app, reason: "full screen") }
         if (attr(win, kAXMinimizedAttribute) as? Bool) == true { return .skipped(app: app, reason: "minimised") }
         guard let pos = point(win), let size = size(win) else { return .unreadable(app: app) }
+        // Popups, palettes and dialogs: only the ones that are on screen at a level a dock can hide (the window list says;
+        // its frames are top-left based like Accessibility's). Menus, status item windows and banners sit above the dock.
+        if kind != .standard {
+            let layer = ClearanceScope.layer(pid: pid, frame: CGRect(origin: pos, size: size), in: listed)
+            if let layer, let why = ClearanceScope.levelReason(layer: layer) { return .skipped(app: app, reason: why) }
+            if layer == nil, kind == .auxiliary { return .skipped(app: app, reason: "not on screen (hidden, another Space or not yet shown)") }
+        }
         var settable: DarwinBoolean = false
         let canSize = AXUIElementIsAttributeSettable(win, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
         return .window(Facts(element: win, pid: pid, app: app, subrole: subrole ?? "-", kind: kind,
@@ -605,7 +693,7 @@ final class WindowClearance {
         }
         var winPID: pid_t = 0
         AXUIElementGetPid(win, &winPID)
-        switch inspect(win, primaryTop: snap.primaryTop) {
+        switch inspect(win, primaryTop: snap.primaryTop, listed: snap.listed) {
         case .skipped(let app, let reason):
             clearanceLog.debug("\(LogRedaction.token(app, pid: winPID), privacy: .public) window skipped: \(reason, privacy: .public)")
         case .unreadable(let app):
@@ -623,11 +711,11 @@ final class WindowClearance {
             let i = trackIndex(win, now: now)
             let tokenName = LogRedaction.token(f.app, pid: f.pid)
             let step = tracks[i].plan.look(frame: f.frame, now: now, motion: motion, external: external, zones: snap.zones,
-                                           canSize: f.kind == .standard && f.sizeSettable, hasButtons: { self.hasWindowButtons(win) })
+                                           canSize: f.kind == .standard && f.sizeSettable, kind: f.kind, hasButtons: { self.hasWindowButtons(win) })
             switch step {
             case .leave(let reason):
                 clearanceLog.debug("\(tokenName, privacy: .public) \(self.tag(win), privacy: .public) \(NSStringFromRect(f.frame), privacy: .public): \(reason, privacy: .public)")
-                if reason != "clear of the dock", reason != "covers the whole display (full screen)", reason != "this is the frame we set" {
+                if reason != "clear of the dock", reason != "not overlapping the dock's rect", reason != "covers the whole display (full screen)", reason != "this is the frame we set" {
                     note(app: f.app, pid: f.pid) { "\($0) window \(self.tag(win)) \(self.fmt(f.frame)) overlaps the dock but is left alone: \(reason)" }
                 }
             case .wait(let delay, let reason):
@@ -734,7 +822,7 @@ final class WindowClearance {
                    "observed apps: \(observers.count)", "", "Windows now (nothing is moved by this report):"]
         let me = getpid()
         var listed = 0, underDock = 0, noList = 0
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isHidden && app.processIdentifier != me {
+        for app in NSWorkspace.shared.runningApplications where ClearanceScope.watchable(app) && !app.isHidden && app.processIdentifier != me {
             let el = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(el, 0.3)
             guard let wins = attr(el, kAXWindowsAttribute) as? [AXUIElement] else {
@@ -743,18 +831,20 @@ final class WindowClearance {
                 continue
             }
             for w in wins {
-                switch inspect(w, primaryTop: info.1.primaryTop) {
-                case .skipped(let a, let reason): out.append("  \(a): skipped, \(reason)")
+                switch inspect(w, primaryTop: info.1.primaryTop, listed: info.1.listed) {
+                case .skipped(let a, let reason): out.append("  \(a): skipped: \(reason)")
                 case .unreadable(let a): out.append("  \(a): frame unreadable (the app did not answer)")
                 case .window(let f):
                     listed += 1
                     // As the service would see it: a window without a title bar's buttons that covers the display is full screen.
                     let covers = info.1.zones.contains { WindowClearanceMath.coversDisplay(f.frame, $0.screen) }
                     let d = WindowClearanceMath.decide(f.frame, zones: info.1.zones, canResize: f.kind == .standard && f.sizeSettable,
-                                                       external: true, coverIsFullScreen: !(covers && hasWindowButtons(w)))
+                                                       external: true, coverIsFullScreen: !(covers && hasWindowButtons(w)), kind: f.kind)
                     if d.frame != nil { underDock += 1 }
-                    out.append("  \(f.app) [\(f.subrole)\(f.sizeSettable ? "" : ", fixed size")] \(fmt(f.frame)): "
-                               + (d.frame.map { "would become \(fmt($0)) (\(d.action))" } ?? d.action))
+                    let role = f.kind == .standard ? "" : (f.kind == .dialog ? ", dialog: moved only" : ", popup/palette: moved only, tested against the dock's own rect")
+                    out.append("  \(f.app) [\(f.subrole)\(f.sizeSettable ? "" : ", fixed size")\(role)] \(fmt(f.frame)): "
+                               + (d.frame.map { "would become \(fmt($0)) (\(d.action))" }
+                                  ?? (d.action == "clear of the dock" ? d.action : "skipped: " + d.action)))
                 }
             }
         }

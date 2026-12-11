@@ -162,7 +162,7 @@ struct ClearancePlan {
     /// `canSize` is whether the window is ordinary and its size is settable. `hasButtons` is asked only when the window
     /// covers a whole display (it has a title bar's buttons: a manager maximised it with the menu bar hidden).
     mutating func look(frame: CGRect, now: TimeInterval, motion: Bool, external: Bool, zones: [ClearanceZone],
-                       canSize: Bool, hasButtons: () -> Bool) -> Step {
+                       canSize: Bool, kind: WindowClearanceMath.Kind = .standard, hasButtons: () -> Bool) -> Step {
         var settled = "no move in progress"
         switch settle.observe(frame: frame, now: now, motion: motion) {
         case .ignore(let r): return .leave(r)
@@ -174,7 +174,7 @@ struct ClearancePlan {
         let covers = zones.contains { WindowClearanceMath.coversDisplay(frame, $0.screen) }
         let chrome = covers ? hasButtons() : false
         let decision = WindowClearanceMath.decide(frame, zones: zones, canResize: canSize && !noResize, external: external,
-                                                  coverIsFullScreen: !chrome)
+                                                  coverIsFullScreen: !chrome, kind: kind)
         guard let target = decision.frame else { return .leave(decision.action) }
         guard allowAttempt(now) else {
             return .refused("\(Self.maxAttempts) changes in \(Int(Self.attemptWindow)) s and the window keeps coming back")
@@ -224,6 +224,8 @@ struct WindowListWatch {
         var pid: pid_t
         /// AppKit screen coordinates.
         var frame: CGRect
+        /// The window-list level: 0 for ordinary windows, above 0 for floating panels, modal panels and pop-ups.
+        var layer = 0
     }
 
     private var seen: [Int: CGRect] = [:]
@@ -233,9 +235,15 @@ struct WindowListWatch {
     mutating func pidsToCheck(_ entries: [Entry], zones: [ClearanceZone]) -> [pid_t] {
         var now: [Int: CGRect] = [:]
         var pids: [pid_t] = []
-        for e in entries where e.frame.width >= 120 && e.frame.height >= 80 {
+        for e in entries {
+            // Level 0 may be an ordinary window (whole edge reserved) or a pop-up, which the Accessibility look sorts out. Higher
+            // levels are floating panels and pop-ups: only the dock's own rect counts, and they may be small.
+            let popup = e.layer > 0
+            if popup ? (e.frame.width < WindowClearanceMath.minAuxiliarySide || e.frame.height < WindowClearanceMath.minAuxiliarySide)
+                     : (e.frame.width < 120 || e.frame.height < 80) { continue }
             // Whether a window that covers a display is full screen is the service's call (title bar buttons): list it.
-            guard WindowClearanceMath.decide(e.frame, zones: zones, canResize: true, external: true, coverIsFullScreen: false).frame != nil else { continue }
+            guard WindowClearanceMath.decide(e.frame, zones: zones, canResize: !popup, external: true, coverIsFullScreen: false,
+                                             kind: popup ? .auxiliary : .standard).frame != nil else { continue }
             now[e.number] = e.frame
             if let old = seen[e.number], ClearanceSettle.equal(old, e.frame) { continue }
             if !pids.contains(e.pid) { pids.append(e.pid) }

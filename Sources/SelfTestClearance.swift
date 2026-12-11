@@ -204,12 +204,12 @@ enum SelfTestClearance {
         let rev = WindowClearanceMath.decide(a.visible, zones: [left, bottom]).frame
         check(both == CGRect(x: 87, y: 87, width: 1641, height: 997) && rev == both,
               "clearance: a bottom and a left Dock both keep a maximised window clear, in either order")
-        // Dialogs are moved but never resized; palettes and sheets are left alone.
+        // Dialogs and popups are moved but never resized; sheets and drawers are left alone (popups: SelfTestPopupClearance).
         check(WindowClearanceMath.kind(subrole: "AXStandardWindow") == .standard && WindowClearanceMath.kind(subrole: nil) == .standard
               && WindowClearanceMath.kind(subrole: "AXUnknown") == .standard && WindowClearanceMath.kind(subrole: "AXDialog") == .dialog
-              && WindowClearanceMath.kind(subrole: "AXFloatingWindow") == .skip && WindowClearanceMath.kind(subrole: "AXSystemDialog") == .skip
+              && WindowClearanceMath.kind(subrole: "AXFloatingWindow") == .auxiliary && WindowClearanceMath.kind(subrole: "AXSystemDialog") == .auxiliary
               && WindowClearanceMath.kind(subrole: "AXSheet") == .skip,
-              "clearance: ordinary windows and windows with no subrole are corrected, dialogs only moved, palettes and sheets ignored")
+              "clearance: ordinary windows and windows with no subrole are corrected, dialogs, palettes and popups only moved, sheets ignored")
 
         // Coordinates: a throwaway window of our own, on every connected display, is read back from the window list
         // (top-left origin, the same system Accessibility uses) and converted; it has to match its AppKit frame.
@@ -258,6 +258,7 @@ enum SelfTestClearance {
                         combos += 1
                         guard let z = c.clearanceZone else { problems.append("no zone \(edge) \(align) \(effect) \(icon)"); continue }
                         let bar = c.barRect()
+                        if z.bar != bar { problems.append("zone bar rect differs from the dock's bar \(edge) \(align) \(effect) \(icon)") }
                         let reach: CGFloat
                         switch edge {
                         case .bottom: reach = z.boundary - z.screen.minY
