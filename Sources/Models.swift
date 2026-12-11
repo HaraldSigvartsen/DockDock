@@ -24,7 +24,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case hiddenFiles, desktopIcons, dice, generator, textTools
     case weekNumber, moonPhase, macTips, counter, eyeBreak, focus
     // Widgets in NewWidgets5-7.swift (registered in NewWidgets5.swift)
-    case ringClock, pixelClock, overlapClock, yearDots, forecast, agenda
+    case ringClock, pixelClock, overlapClock, yearDots, forecast, binaryClock, weekStrip, wind, agenda
     case cpuGraph, memGraph, netGraph
     case posture, breathe, habits, metronome, soundscape, quickSearch
     var id: String { rawValue }

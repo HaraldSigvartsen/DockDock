@@ -47,8 +47,11 @@ preview that isn't hovered.
 | Ring Clock (`ringClock`) | CoolDock (Ring clock) | nothing | rings sweep once a second | big face, week and day of the year |
 | Pixel Clock (`pixelClock`) | CoolDock (Pixel clock) | nothing | dots fade between digits | none (menu: 12 or 24 hours) |
 | Overlap Clock (`overlapClock`) | CoolDock (Overlap clock) | nothing | digits roll | none (menu: 12 or 24 hours) |
+| Binary Clock (`binaryClock`) | ours | nothing | dots fade | none |
 | Year Dots (`yearDots`) | ours | nothing | today's dot breathes on hover | the year by month, days and weeks left |
 | Forecast (`forecast`) | CoolDock (hourly, 7 days) | network: the Weather tile's Open-Meteo request, nothing extra | icon animates on hover | week with highs and lows, wind, UV, sun |
+| Wind (`wind`) | CoolDock (weather: wind) | network: the Weather tile's Open-Meteo request | needle sways on hover | speed, direction, feels like |
+| Week Strip (`weekStrip`) | CoolDock (calendar) | Calendars | none | meetings per day |
 | Agenda (`agenda`) | CoolDock (Agenda) | Calendars | countdown ring sweeps | next days, Join buttons |
 | CPU, Memory, Network Graph (`cpuGraph`, `memGraph`, `netGraph`) | CoolDock (system charts) | nothing | the line scrolls (10 fps, live) | bigger graph, now, average, peak |
 | Posture (`posture`) | CoolDock | nothing (plays a system sound) | figure slouches, springs up | interval choice |

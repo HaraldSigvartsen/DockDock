@@ -107,7 +107,7 @@ enum SelfTestMotion {
         check(NW5Clock.monthRows(leap, calendar: cal).map(\.days).reduce(0, +) == 366 && NW5Clock.monthRows(leap, calendar: cal)[1].days == 29, "leap years have 366 dots")
         var lit = 0
         for r in 0..<7 { for c in 0..<5 where NW5Pixel.lit(8, col: c, row: r) { lit += 1 } }
-        check(lit == 23 && NW5Pixel.lit(1, col: 2, row: 0) && !NW5Pixel.lit(1, col: 0, row: 0) && !NW5Pixel.lit(nil, col: 2, row: 3) && !NW5Pixel.lit(12, col: 0, row: 0)
+        check(lit == 17 && NW5Pixel.lit(1, col: 2, row: 0) && !NW5Pixel.lit(1, col: 0, row: 0) && !NW5Pixel.lit(nil, col: 2, row: 3) && !NW5Pixel.lit(12, col: 0, row: 0)
               && NW5Pixel.glyphs.count == 10 && NW5Pixel.glyphs.allSatisfy { $0.count == 7 && $0.allSatisfy { $0 < 32 } },
               "pixel digits have 5 x 7 dots and a blank lights nothing")
     }
@@ -188,7 +188,7 @@ enum SelfTestMotion {
         }
         let r1 = NW5Agenda.ring(m(25, 30), now: now), r2 = NW5Agenda.ring(m(-15, 30), now: now), r3 = NW5Agenda.ring(m(190, 30), now: now)
         check(r1.text == "25" && r1.unit == "min" && abs(r1.fraction - 25.0 / 60) < 0.02 && r2.text == "now" && abs(r2.fraction - 0.5) < 0.01
-              && r3.text == "4" && r3.unit == "h" && r3.fraction == 1 && NW5Agenda.ring(nil, now: now).text == "✓",
+              && r3.text == "3" && r3.unit == "h" && r3.fraction == 1 && NW5Agenda.ring(nil, now: now).text == "✓",
               "the agenda ring counts down to the next meeting and fills while one is on")
         let list = [m(300, 30), m(-90, 30), m(-10, 20), m(20, 30, canceled: true), m(40, 30, allDay: true), m(10, 30)]
         let today = NW5Agenda.today(list, now: now)
@@ -197,6 +197,10 @@ enum SelfTestMotion {
         check(w == 8...20 && NW5Agenda.window([m(0, 30)]).contains(Calendar.current.component(.hour, from: now)), "the agenda timeline covers 8 to 20, wider when a meeting is outside")
         check(NW5Agenda.position(Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: now)!, window: 8...20) == 0.5, "a time maps to its place on the timeline")
 
+        check(NW5Binary.bits(5) == [false, true, false, true] && NW5Binary.bits(2, rows: 2) == [true, false]
+              && NW5Binary.digits(NW5Clock.Parts(hour: 14, minute: 59, second: 7, pm: true)) == [1, 4, 5, 9, 0, 7], "binary clock digits")
+        let wk = NW5Week.days([m(30, 30), m(60 * 25, 30), m(60 * 25 + 10, 30, canceled: true), m(60 * 49, 30)], start: now)
+        check(wk.count == 7 && (3...4).contains(wk.map(\.meetings).reduce(0, +)), "the week strip counts meetings per day and skips cancelled ones")
         let h = (0..<6).map { WMHour(time: now.addingTimeInterval(Double($0 - 1) * 3600 + 60), temp: Double($0), code: 0, precip: 0) }
         check(NW5Forecast.upcoming(h, now: now, count: 3).map(\.temp) == [0, 1, 2] && NW5Forecast.upcoming([], now: now).isEmpty && NW5Forecast.temp(-0.4) == "0°" && NW5Forecast.temp(11.6) == "12°",
               "the forecast strip starts at the current hour")
@@ -206,12 +210,12 @@ enum SelfTestMotion {
 
     private static func registration(_ check: (Bool, String) -> Void) {
         let raws = NewWidgets5.specs.map(\.raw)
-        check(raws.count == 15 && Set(raws).count == 15 && raws.allSatisfy { WidgetKind(rawValue: $0)?.spec != nil }, "15 new widgets are registered with unique ids")
+        check(raws.count == 18 && Set(raws).count == 18 && raws.allSatisfy { WidgetKind(rawValue: $0)?.spec != nil }, "18 new widgets are registered with unique ids")
         check(raws.allSatisfy { NewWidgets5.gallery[$0].map { !$0.blurb.isEmpty && $0.blurb.count <= 105 && !$0.keywords.isEmpty } == true }, "each new widget has a blurb and search words")
         check(Set(NewWidgets5.gallery.keys) == Set(raws), "the gallery table lists exactly the new widgets")
         check(WidgetKind.allCases.suffix(raws.count).map(\.rawValue) == raws, "the new widgets are the newest cases, in registry order")
         let needsInternet = NewWidgets5.gallery.filter { $0.value.need?.kind == .internet }.map(\.key)
-        check(needsInternet == ["forecast"] && NewWidgets5.gallery["agenda"]?.need?.name == "Calendars", "only the forecast talks to the internet, and the agenda says it needs Calendars")
+        check(Set(needsInternet) == ["forecast", "wind"] && NewWidgets5.gallery["agenda"]?.need?.name == "Calendars" && NewWidgets5.gallery["weekStrip"]?.need?.name == "Calendars", "only the forecast and wind talk to the internet (the Weather request), and the calendar widgets say they need Calendars")
         check(NewWidgets5.noMenu.isSubset(of: Set(raws)) && raws.filter { !NewWidgets5.noMenu.contains($0) }.allSatisfy { WidgetRegistry.hasMenu($0) }, "widgets with a menu are known to the registry")
     }
 

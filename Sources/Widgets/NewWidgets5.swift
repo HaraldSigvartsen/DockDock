@@ -14,6 +14,9 @@ enum NewWidgets5 {
         WidgetSpec(raw: "overlapClock", title: "Overlap Clock", symbol: "textformat.123", category: "Time & Calendar", widthFactor: 1.5),
         WidgetSpec(raw: "yearDots", title: "Year Dots", symbol: "circle.grid.cross", category: "Time & Calendar", widthFactor: 1.8, hasPopover: true),
         WidgetSpec(raw: "forecast", title: "Forecast", symbol: "cloud.sun.rain", category: "Time & Calendar", widthFactor: 2.6, hasPopover: true),
+        WidgetSpec(raw: "binaryClock", title: "Binary Clock", symbol: "01.square", category: "Time & Calendar", widthFactor: 1.4),
+        WidgetSpec(raw: "weekStrip", title: "Week Strip", symbol: "calendar", category: "Time & Calendar", widthFactor: 2.4, hasPopover: true),
+        WidgetSpec(raw: "wind", title: "Wind", symbol: "wind", category: "Time & Calendar", hasPopover: true),
         WidgetSpec(raw: "agenda", title: "Agenda", symbol: "calendar.day.timeline.left", category: "Time & Calendar", widthFactor: 2.4, hasPopover: true),
         // Mac: graphs
         WidgetSpec(raw: "cpuGraph", title: "CPU Graph", symbol: "chart.xyaxis.line", category: "Mac", widthFactor: 1.6, hasPopover: true),
@@ -37,6 +40,9 @@ enum NewWidgets5 {
         case "yearDots": YearDotsWidget(ctx: ctx)
         case "forecast": ForecastWidget(ctx: ctx)
         case "agenda": AgendaWidget(ctx: ctx)
+        case "binaryClock": BinaryClockWidget(ctx: ctx)
+        case "weekStrip": WeekStripWidget(ctx: ctx)
+        case "wind": WindWidget(ctx: ctx)
         case "cpuGraph": GraphWidget(ctx: ctx, kind: .cpu)
         case "memGraph": GraphWidget(ctx: ctx, kind: .memory)
         case "netGraph": GraphWidget(ctx: ctx, kind: .network)
@@ -55,6 +61,8 @@ enum NewWidgets5 {
         case "pixelClock", "overlapClock", "ringClock": ClockHoursMenu(ctx: ctx)
         case "forecast": ForecastWidgetMenu(ctx: ctx)
         case "agenda": AgendaWidgetMenu(ctx: ctx)
+        case "weekStrip": WeekStripWidgetMenu(ctx: ctx)
+        case "wind": WindWidgetMenu(ctx: ctx)
         case "cpuGraph", "memGraph", "netGraph": GraphWidgetMenu(ctx: ctx)
         case "posture": PostureWidgetMenu(ctx: ctx)
         case "breathe": BreatheWidgetMenu(ctx: ctx)
@@ -71,6 +79,8 @@ enum NewWidgets5 {
         case "yearDots": YearDotsWidgetPopover(ctx: ctx)
         case "forecast": ForecastWidgetPopover(ctx: ctx)
         case "agenda": AgendaWidgetPopover(ctx: ctx)
+        case "weekStrip": WeekStripWidgetPopover(ctx: ctx)
+        case "wind": WindWidgetPopover(ctx: ctx)
         case "cpuGraph": GraphWidgetPopover(ctx: ctx, kind: .cpu)
         case "memGraph": GraphWidgetPopover(ctx: ctx, kind: .memory)
         case "netGraph": GraphWidgetPopover(ctx: ctx, kind: .network)
@@ -85,7 +95,7 @@ enum NewWidgets5 {
     }
 
     /// Widgets without a context menu of their own.
-    static let noMenu: Set<String> = ["yearDots", "quickSearch"]
+    static let noMenu: Set<String> = ["yearDots", "quickSearch", "binaryClock"]
 
     static func didRemove(_ raw: String, id: UUID) {
         switch raw {
@@ -110,6 +120,13 @@ enum NewWidgets5 {
         "agenda": .init(blurb: "Today's meetings on a timeline, with a ring counting down to the next one.", keywords: ["calendar", "meetings", "events", "schedule", "countdown", "day"],
                         need: .init(kind: .permission, name: "Calendars",
                                     detail: "macOS asks to read your calendars the first time you use it. Until you allow it, the tile says so.")),
+        "binaryClock": .init(blurb: "The time in binary: rows of dots that light up.", keywords: ["clock", "time", "geek", "bcd", "dots"]),
+        "weekStrip": .init(blurb: "The next seven days with a dot for each meeting.", keywords: ["calendar", "week", "days", "meetings", "busy"],
+                           need: .init(kind: .permission, name: "Calendars",
+                                       detail: "macOS asks to read your calendars the first time you use it. Until you allow it, the tile says so.")),
+        "wind": .init(blurb: "Wind speed and direction as a compass needle.", keywords: ["weather", "compass", "breeze", "storm", "direction"],
+                      need: .init(kind: .internet, name: "Internet",
+                                  detail: "Not a macOS permission: it uses the same Open-Meteo request as the Weather tile, once every 15 minutes while it is on a dock.")),
         "cpuGraph": .init(blurb: "CPU load as a live line that scrolls.", keywords: ["cpu", "processor", "chart", "graph", "performance", "activity"]),
         "memGraph": .init(blurb: "Memory use as a live line that scrolls.", keywords: ["ram", "memory", "chart", "graph", "performance"]),
         "netGraph": .init(blurb: "Download and upload speed as a live line that scrolls.", keywords: ["network", "bandwidth", "chart", "graph", "traffic", "speed"]),
