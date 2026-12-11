@@ -73,4 +73,4 @@ Calendars, Reminders, AppleEvents, Desktop/Documents/Downloads strings.
 No keys added for Contacts, Bluetooth (the widget runs `system_profiler`, no CoreBluetooth) or Location (the Wi-Fi widget calls CoreWLAN but never asks for Location; without it macOS hides the SSID, so the widget shows "Wi-Fi"). Add `NSLocationWhenInUseUsageDescription` only if a prompt for the SSID is ever added.
 Gatekeeper and the first-run steps for a stranger: `docs/research/distribution.md`.
 
-Open: `CFBundleShortVersionString` in Info.plist is still 2.3 (the release agent sets it); the cask's `postflight_steps` block in `Tools/release.sh` should be checked against real Homebrew syntax before the first release.
+Open: three Sendable capture warnings in `Sources/MenuProbe.swift` (another agent's new file, left alone). `CFBundleShortVersionString` in Info.plist is still 2.3 (the release agent sets it); the cask's `postflight_steps` block in `Tools/release.sh` should be checked against real Homebrew syntax before the first release.
