@@ -3,7 +3,40 @@
 Each release's section is used as its GitHub release notes and in the update alert, so the first lines should be
 the ones people read. `Tools/release.sh` takes the section for the version in `Resources/Info.plist`.
 
+## 3.0
+
+A free, open-source dock for macOS that acts like the Dock you know, then adds several docks, 96 live widgets, window previews and looks of your own. 3.0 is the biggest update so far: windows stay out from under the dock, folders open as stacks, the widgets move, and Settings was rebuilt.
+
+- **Windows stay above the dock.** With an always-visible dock, every window that reaches the dock's strip is moved out of it, including new windows, windows restored at login and ones you drag down. Maximised and snapped windows stop just before the dock. Needs Accessibility (optional).
+- **Folders are stacks.** A folder opens as a fan, a grid or a list, sorted by name, date or kind, with "Open in Finder" at the end. Each folder remembers its own choices.
+- **A widget gallery and 96 widgets.** Click **+** on a dock to open a window with search, categories, a "New" list and a live preview of each widget on a backdrop in your dock's theme. 42 of them are new since 2.3, among them Battery Health, Memory, Wi-Fi, VPN, Focus, Forecast, Agenda, Habit Tracker and Metronome. A widget that needs a permission says so and asks when you click it.
+- **Widgets that move.** Digits roll over when the minute changes, the weather draws turning sun rays, drifting clouds and rain, Now Playing shows equaliser bars, and the battery fills and shimmers while charging. Nothing moves while a dock is hidden or when Reduce Motion is on.
+- **Make your own themes.** The theme editor shows your dock live over a light, dark or colourful desktop. Duplicate a preset, change anything, and share it as a `.dockdocktheme` file that others can import.
+- **Better window previews.** Hover a window to close or minimise it, or middle-click to close it. Minimised windows are listed, dimmed, and one click brings them back. With Accessibility on, you can also tile a window from its preview.
+- **Move & Resize.** Right-click a running app and tile its window: Left, Right, Top, Bottom, the four quarters, Fill, Center, and back to its previous size. It respects the space your docks leave free.
+- **Use the dock from the keyboard.** Press ⌃⌥D, move with the arrow keys, press Return to open, ↑ for the menu, or type a name to jump to it. You can change the shortcut.
+- **Hide when a window covers it.** A new visibility mode: the dock stays up until a window reaches it, slides away, and returns when the window moves off.
+- **Full screen done properly.** A display showing a full-screen app, Split View or a video player's full screen gets no dock at all. If you want the old behaviour, **Show Docks in full screen** brings back the slide-in at the edge.
+- **More like the macOS Dock.** ⌘-click shows an app in Finder, ⌥-click switches and hides the app you came from, ⌘⌥-click hides all the others. Right-click lists an app's recent documents and opens exactly above the icon. Drag an item out and it vanishes in a poof. Each has an off switch.
+- **Control DockDock from outside.** `open dockdock://profile/Work` (or `next`, `previous`, a number, `?dock=Left`) and `dockdock://toggle` work from Shortcuts, a Focus automation or a script, with no permission. Off under Settings → General.
+- **A calmer Settings and a first-run checklist.** Far less text, visual controls for position and size, a widget strip you can drag from, and a short "Get set up" card on first launch that shows what each permission unlocks and what works without it.
+- **Sturdier and quieter.** If DockDock crashes while hiding the macOS Dock, a small helper puts the Dock back a few seconds later. Settings files that are damaged or from a newer version no longer lose your setup, and the original is backed up first. Updates keep the old copy until the new one checks out. When nothing moves, DockDock stays idle, and it slows down further when you are away, the screen is locked or Low Power Mode is on.
+- **Small extras.** A Minimised Windows widget (count badge, click to restore any or all), **Hide Docks from screen sharing** (docks, previews and stacks stay out of recordings and screenshots; off by default) and **Copy Diagnostics** in the menu bar menu for bug reports (stays on your clipboard; no app names, window titles or file names).
+
+### Known limits
+
+- **Mission Control still shows a sliver of the macOS Dock.** With **Replace the macOS Dock** on, DockDock hides the macOS Dock and shrinks it to its smallest size, but macOS has no setting that removes it from Mission Control, so a thin strip (about 50 pt wide and 8 pt tall) remains at the bottom edge there. Your pinned apps are not touched.
+- **Accessibility is optional.** Without it DockDock still works as a dock, but badges on icons, the window list in menus and previews, close and minimise buttons, Move & Resize, the Minimised Windows widget and keeping windows clear of the dock are not available.
+- **Windows kept clear of the dock** can't be corrected if they are managed by Stage Manager, sit in another Space that isn't showing, or belong to an app that ignores Accessibility (some games and Java or Qt apps).
+- **Apple silicon only**, on macOS 14 Sonoma or later. There is no Intel build.
+
+### Upgrading
+
+If you are on 2.2 or 2.3, DockDock offers the update itself: choose **Check for Updates…** from the menu bar icon (or **Settings → About DockDock → Check Now**) and click **Install and Relaunch**. The update is only installed if its checksum matches and it is signed with the same certificate as your copy, so your permissions and settings carry over. Homebrew users can run `brew upgrade --cask dockdock`. If you are on 2.1 or older, install 3.0 once by hand; from then on DockDock updates itself.
+
 ## Unreleased
+
+## 3.0 in detail
 
 - **Right-click menu stays quick on a hung app.** Move & Resize reuses the window list the menu already read and stops at the first "can't complete" answer instead of asking three more times (up to 1.8 s on the main thread). Also: weather readings (live or saved) are clamped to ±100 so a damaged value can't crash launch; the CPU meter can't underflow when a tick counter wraps; `dockdock://profile/…?dock=` respects a dock's "allow profile switching" setting and `dockdock://toggle` is limited to once a second; focusing a window from the menu or previews waits at most 0.6 s on a hung app.
 - **Window clearance waits for the mouse.** A window check that landed while a mouse button was down (a drag or resize by hand) could still move the window; every check now waits in 0.25 s steps (at most 40, then gives up and leaves it to the mouse-up check).
