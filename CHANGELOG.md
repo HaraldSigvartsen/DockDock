@@ -3,6 +3,12 @@
 Each release's section is used as its GitHub release notes and in the update alert, so the first lines should be
 the ones people read. `Tools/release.sh` takes the section for the version in `Resources/Info.plist`.
 
+## 3.0.2
+
+Settings now says when "Keep windows above the Dock" is not active. It only works while the Dock stays on screen: set **Visibility** to **Always visible**.
+
+- **Settings says when "Keep windows above the Dock" is not active.** The setting only works while the Dock stays on screen, and a new Dock starts as Auto-hide, so windows from Loop, Outlook pop-ups and others still went behind it. The row now says so and has an **Always visible** button.
+
 ## 3.0.1
 
 A fix release for windows that ended up behind the dock: pop-ups such as Outlook's reminder window, and windows placed by Loop, Rectangle, Magnet or macOS tiling. Needs Accessibility, as before.
@@ -48,8 +54,6 @@ A free, open-source dock for macOS that acts like the Dock you know, then adds s
 If you are on 2.2 or 2.3, DockDock offers the update itself: choose **Check for Updates…** from the menu bar icon (or **Settings → About DockDock → Check Now**) and click **Install and Relaunch**. The update is only installed if its checksum matches and it is signed with the same certificate as your copy, so your permissions and settings carry over. Homebrew users can run `brew upgrade --cask dockdock`. If you are on 2.1 or older, install 3.0 once by hand; from then on DockDock updates itself.
 
 ## Unreleased
-
-- **Settings says when "Keep windows above the Dock" is not active.** The setting only works while the Dock stays on screen, and a new Dock starts as Auto-hide, so windows from Loop, Outlook pop-ups and others still went behind it. The row now says so and has an **Always visible** button.
 
 ## 3.0 in detail
 
