@@ -102,5 +102,5 @@ quick note, pomodoro (all exist in some form).
 ## Hands-on checks the research could not do
 
 Badges depend on the app setting one and on macOS exposing it in the Dock's accessibility tree: Outlook, Mail, Messages, Slack and
-WhatsApp are known to; Teams "new" builds and Slack may show a dot instead of a number. The widgets handle both (a dot is "something waiting").
+WhatsApp are believed to (from general knowledge, not checked on this Mac); Teams "new" builds and Slack may show a dot instead of a number. The widgets handle both (a dot is "something waiting").
 Whether a given Mac's Teams shows a number was **not** tested here.

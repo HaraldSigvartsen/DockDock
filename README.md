@@ -50,7 +50,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>It does more</h3>
-      Run several docks at once. Fill them with apps, folders and 100 live widgets.
+      Run several docks at once. Fill them with apps, folders and 108 live widgets.
     </td>
     <td width="33%" valign="top">
       <h3>It stays out of the way</h3>
@@ -64,7 +64,7 @@
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h3>100 widgets</h3>
+      <h3>108 widgets</h3>
       Clocks, calendars, weather, Now Playing, battery, CPU and RAM, to-dos, timers and more. Many animate, and many open a popover when you click them. Add them from a searchable gallery.
     </td>
     <td width="33%" valign="top">
@@ -141,11 +141,11 @@ Click the **+** at the end of a dock (or **Open Widget Gallery…** in the menu 
 | | Widgets |
 | --- | --- |
 | **Time and calendar** | Clock · Analog Clock · Flip Clock · Ring Clock · Pixel Clock · Overlap Clock · Binary Clock · World Clock · Time Zones · Date · Month Calendar · Agenda · Week Strip · Next Meeting · Weather · Forecast · Wind · Sun Times · Week Number · Moon Phase · Year Dots · Timer · Countdown · Progress · Workday |
-| **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Dice & Coin · Generators · Quote of the Day · Mac Tips · Counter · Eye Break · Habit Tracker · Breathe · Posture · Metronome · Soundscape · Crypto Ticker |
+| **Productivity** | Pomodoro · Stopwatch · Drink Water · To-Do List · Reminders · Note · Snippets · Bookmarks · Shortcuts · Calculator · Dice & Coin · Generators · Quote of the Day · Mac Tips · Counter · Eye Break · Habit Tracker · Breathe · Posture · Metronome · Soundscape · Crypto Ticker · Timesheet |
 | **Controls** | Volume · Dark Mode · Keep Awake · Hidden Files · Desktop Icons · VPN · Sleep & Screen Saver · Focus · Mic Mute · Sound Devices · Keyboard Layout · Show Desktop · Eject · Quick Actions · Minimised Windows |
-| **Mac** | Now Playing · Battery · Battery Health · CPU & RAM · CPU Cores · CPU Graph · Memory · Memory Graph · Thermal State · Top Processes · Storage · Volumes · Network · Network Graph · Wi-Fi · Local IP · Time Machine · About This Mac · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot |
-| **Files and content** | Trash · Clipboard · File Shelf · Recent File · Text Tools · Emoji · Converter · QR Code · Quick Search |
-| **Work and AI** | Outlook (unread mail, and the week's meetings in its popover) · AI Agents (your AI apps in one tile) · Ask AI · App Badge (any app's unread count) · Unread Hub · App Grid |
+| **Mac** | Now Playing · Battery · Battery Health · CPU & RAM · CPU Cores · CPU Graph · Memory · Memory Graph · Thermal State · Top Processes · Storage · Volumes · Network · Network Graph · Wi-Fi · Local IP · Time Machine · About This Mac · Internet Speed · Uptime · Bluetooth Batteries · Color Picker · Screenshot · App Memory · Dev Ports · On Air |
+| **Files and content** | Trash · Clipboard · File Shelf · Recent File · Text Tools · Emoji · Converter · QR Code · Quick Search · Screenshot Shelf · Downloads · Recent Documents |
+| **Work and AI** | Outlook (unread mail, and the week's meetings in its popover) · AI Agents (your AI apps in one tile) · Ask AI · App Badge (any app's unread count) · Unread Hub · App Grid · App Time |
 
 </details>
 
@@ -319,7 +319,7 @@ Figures for other apps are third-party: they come from review and listing pages,
 | --- | --- | --- | --- | --- | --- |
 | Replaces the Dock | It is the Dock | Reports differ: a second dock beside it, or a replacement layout | No, adds to it | Yes, as a taskbar | Optional |
 | Several docks | No | Profiles, switched by swipe or hotkey | Not applicable | Multiple monitors (boringBar) | Yes, per edge and display |
-| Live widgets | No | Yes, one listing says 160+ | No | Not reported | 100 |
+| Live widgets | No | Yes, one listing says 160+ | No | Not reported | 108 |
 | Window previews | No | Not reported | Yes | Yes | Yes |
 | Price (as reported) | Included | One-time, about $14.99 | Free | About $30 to $40 | Free |
 | Open source | No | Not reported | Yes | Not reported | Yes, MIT |

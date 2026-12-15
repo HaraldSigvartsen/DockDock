@@ -61,7 +61,7 @@ struct WidgetGalleryEntry {
 
 enum WidgetGalleryCatalog {
     /// How many of the newest widgets "New" lists (the last cases of `WidgetKind`).
-    static let newCount = 4
+    static let newCount = 12
 
     // MARK: Needs (shared wording)
 

@@ -29,6 +29,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case posture, breathe, habits, metronome, soundscape, quickSearch
     // Widgets for the apps people use (Sources/Widgets/AppWidgets*.swift, registered in AppWidgets.swift)
     case appBadge, unreadHub, appGrid, workday
+    case appTime, appMemory, devPorts, onAir
+    case screenshotShelf, downloads, recentDocs, timesheet
     var id: String { rawValue }
 
     /// Registry entry for add-on widgets (nil for the built-in ones).

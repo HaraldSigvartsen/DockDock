@@ -14,6 +14,11 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 - **Size presets are drawn as the real Dock** (Compact, Comfortable, Spacious, Huge) and **Spacing** is next to Icon size. The Dock's edge is a plain Position picker.
 - **Widgets for the apps you use.** App Badge shows any app's icon with its unread count (Outlook, Teams, Slack, Mail, Messages, WhatsApp, Discord) and flashes when it changes; Unread Hub adds several apps together; App Grid puts four apps with their counts and running dots in one tile. Counts use the same Accessibility reading as the dock's badges, nothing else is read.
 - **Workday** is a ring that counts down to the end of your working day (hours and weekends are set in its menu).
+- **Unread at a glance.** App Badge shows any app's icon with its unread count (Outlook, Teams, Slack, Mail, Messages, WhatsApp, Discord) and flashes when it changes; Unread Hub adds several apps together; App Grid puts four apps with their counts and running dots in one tile. Counts use the same Accessibility reading as the dock's badges.
+- **Where the day goes.** App Time (minutes per app today), Timesheet (start/stop timer against a 37.5 h week), Workday (ring to the end of your working day).
+- **Mac and dev.** App Memory (the apps using the most RAM, with Quit), Dev Ports (what your servers listen on), On Air (glows while a microphone is in use).
+- **Files.** Screenshot Shelf (latest screenshots, drag out), Downloads (progress and speed), Recent Documents (what you opened this week).
+- All twelve work offline and need no new permission; their data sources are in `docs/audit/app-widgets.md`.
 
 ## 3.0.2
 
