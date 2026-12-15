@@ -194,7 +194,7 @@ struct ScreenshotsWidgetMenu: View {
 
 enum AWDownloads {
     /// Browsers write to these names while a download runs: Chrome and Edge .crdownload, Safari .download, Firefox .part, Opera .opdownload.
-    static let partialExtensions: Set<String> = ["crdownload", "download", "part", "partial", "opdownload", "tmp"]
+    static let partialExtensions: Set<String> = ["crdownload", "download", "part", "partial", "opdownload"]
 
     static func isPartial(_ name: String) -> Bool { partialExtensions.contains((name as NSString).pathExtension.lowercased()) }
 
@@ -203,7 +203,8 @@ enum AWDownloads {
         let size: Int64
         let date: Date
         var id: String { url.path }
-        var partial: Bool { AWDownloads.isPartial(url.lastPathComponent) }
+        /// A leftover partial file that nothing has written to for ten minutes is not a download in progress.
+        var partial: Bool { AWDownloads.isPartial(url.lastPathComponent) && date.timeIntervalSinceNow > -600 }
         var name: String { url.lastPathComponent }
     }
 

@@ -948,11 +948,6 @@ struct DockPage: View {
                     ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
             }
-            Row(title: "Room around widgets", info: "Cards like Now Playing and Next Meeting get more air than icons.") {
-                Picker("Room around widgets", selection: store.dockBinding(id, \.widgetSpacing)) {
-                    ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-            }
             ToggleRow(title: "Names on hover", isOn: store.dockBinding(id, \.showLabels))
             ToggleRow(title: "Show the + button", info: "Widgets and settings are also in the menu bar icon.", last: true,
                       isOn: store.dockBinding(id, \.showAddButton))

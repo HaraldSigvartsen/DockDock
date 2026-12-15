@@ -63,7 +63,11 @@ enum SettingsBackup {
     static func apply(_ config: Config, to store: Store = .shared) -> Bool {
         guard let current = data(for: store.config) else { return false }
         do { try current.write(to: beforeRestoreURL, options: .atomic) } catch { return false }
-        store.config = config
+        // What brings the macOS Dock back belongs to this Mac and its current state, not to the backup.
+        var restored = config
+        restored.savedSystemDock = store.config.savedSystemDock
+        restored.settings.replaceSystemDock = store.config.settings.replaceSystemDock
+        store.config = restored
         store.save()
         return true
     }
