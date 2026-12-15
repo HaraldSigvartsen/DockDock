@@ -24,6 +24,9 @@ struct DockEntry: Identifiable {
     var cross: CGFloat = 0
     /// Tile size the item is drawn at (nil = the icon size). Very wide widgets in a vertical dock shrink to fit.
     var tile: CGFloat? = nil
+    /// Room kept free on each side of a widget along the bar; already part of `baseWidth`, which is what every
+    /// piece of hover and wave maths uses, so the widget just sits centred in its slot.
+    var margin: CGFloat = 0
 
     var pinnedItem: DockItem? {
         if case .pinned(let i) = kind { return i }
@@ -199,13 +202,14 @@ func buildEntries(dock s: DockConfig, profile: Profile, running: [NSRunningAppli
         case .separator:
             return DockEntry(id: id, kind: .pinned(item), baseWidth: 9, magnifies: false, cross: size)
         case .widget:
-            let wf = max(0.2, (item.widget ?? .clock).widthFactor)
+            let wf = item.effectiveWidthFactor
+            let m = item.isCardWidget ? DockLayout.widgetMargin(s, size: size) : 0
             guard vertical else {
-                return DockEntry(id: id, kind: .pinned(item), baseWidth: size * wf, magnifies: magnifies, cross: size)
+                return DockEntry(id: id, kind: .pinned(item), baseWidth: size * wf + m * 2, magnifies: magnifies, cross: size, margin: m)
             }
             let tile = min(size, maxCross / wf)
-            return DockEntry(id: id, kind: .pinned(item), baseWidth: tile, magnifies: magnifies, cross: tile * wf,
-                             tile: tile < size ? tile : nil)
+            return DockEntry(id: id, kind: .pinned(item), baseWidth: tile + m * 2, magnifies: magnifies, cross: tile * wf,
+                             tile: tile < size ? tile : nil, margin: m)
         }
     }
     var out: [DockEntry] = profile.items.map(entry)

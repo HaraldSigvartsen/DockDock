@@ -287,6 +287,8 @@ struct DockBar: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    // Widgets keep a little extra room along the bar on each side (it is part of their slot, see DockEntry.margin).
+                    .padding(g.vertical ? .vertical : .horizontal, e.margin)
                     // Vertical docks: items narrower than the bar sit centred across it at rest.
                     .padding(Edge.Set(side), g.vertical ? max(0, (g.crossSize - (e.cross > 0 ? e.cross : g.size)) / 2) : 0)
                     .zIndex(layout.hoveredIndex == i ? 1 : 0)

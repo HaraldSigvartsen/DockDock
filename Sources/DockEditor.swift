@@ -425,6 +425,7 @@ private struct DETile: View {
 
     var body: some View {
         content
+            .padding(.horizontal, entry.margin)
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: max(6, g.size * 0.24), style: .continuous)

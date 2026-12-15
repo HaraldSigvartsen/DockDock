@@ -3,16 +3,10 @@ import EventKit
 import SwiftUI
 
 extension View {
+    /// A widget's frame and card background; Size, Style, inner padding and corner radius come from the environment
+    /// (see WidgetCustomise.swift).
     func tile(width: CGFloat, height: CGFloat, enabled: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: height * 0.24, style: .continuous)
-        return frame(width: width, height: height)
-            .background {
-                if enabled {
-                    shape.fill(Color.primary.opacity(0.07))
-                        .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-                }
-            }
-            .contentShape(shape)
+        modifier(WidgetTileFrame(width: width, height: height, enabled: enabled))
     }
 }
 
@@ -82,15 +76,20 @@ struct WidgetTile: View {
         let kind = item.widget ?? .clock
         let pid = "widget-" + item.id.uuidString
         let close = { if state.openPopover == pid { state.openPopover = nil } }
+        let cid = "customise-" + item.id.uuidString
+        let g = state.geo
+        // Cards follow the bar's corners (concentric with the bar's rounding, inset by its padding) and get some air inside.
+        let barRadius = min(g.barThickness * settings.theme.cornerRadius, g.barThickness / 2)
+        let corner = min(size * 0.32, max(size * 0.2, barRadius - g.pad))
         WidgetContent(item: item, size: size, scale: scale, theme: settings.theme, interactive: true,
                       openPopover: { state.togglePopover(pid) }, closePopover: close,
                       reflection: (settings.edge.side, state.geo.pad))
+            .widgetCard(inset: (size * settings.dock.widgetSpacing.cardInset).rounded(), corner: corner)
             .environment(\.wmHovered, hovered)
             .offset(settings.edge.awayOffset(lift))
             // A custom label (set in the visual editor) shows for every widget, even ones that display text.
             .hoverLabel(item.customLabel ?? label(kind), show: hovered && settings.showLabels && state.draggingID == nil && state.openPopover != pid
-                        && (item.customLabel != nil || kind == .trash || kind == .screenshot || kind == .darkMode || kind == .clipboard
-                            || kind == .volume || kind == .water || kind.spec?.hoverLabel == true),
+                        && (item.customLabel != nil || (item.widgetTitleOverride ?? WidgetCustomiseView.defaultShowsTitle(kind))),
                         edge: settings.edge, lift: lift)
             .livePopover(isPresented: state.popoverBinding(pid), arrowEdge: settings.edge.away) {
                 if kind == .clipboard {
@@ -99,8 +98,13 @@ struct WidgetTile: View {
                     WidgetRegistry.popover(kind.rawValue, ctx: ctx(close: close))
                 }
             }
+            .livePopover(isPresented: state.popoverBinding(cid), arrowEdge: settings.edge.away) {
+                WidgetCustomiseView(itemID: item.id, accent: (item.tint ?? settings.theme.accent).color,
+                                    themeTiles: settings.theme.tileBackgrounds)
+            }
             .liveContextMenu {
                 Text(kind.title)
+                Button("Customise…") { state.openPopover = cid }
                 Divider()
                 if WidgetRegistry.hasMenu(kind.rawValue) {
                     WidgetRegistry.menu(kind.rawValue, ctx: ctx(close: close))
@@ -259,6 +263,7 @@ struct WidgetContent: View {
             }
         }
         .allowsHitTesting(interactive)
+        .widgetOptions(item)
         .modifier(WidgetAccessibilityFallback(kind: item.widget ?? .clock, label: item.customLabel))
         .environment(\.wmInteractive, interactive)
     }

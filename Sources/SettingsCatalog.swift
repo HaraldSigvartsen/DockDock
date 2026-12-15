@@ -9,7 +9,7 @@ enum SettingsCatalog {
         .docks: ["name", "enabled"],
         .content: ["allowProfileSwitch", "showRunning"],
         .layout: ["screenMode", "screenID", "edge", "align", "distance", "floatPositions",
-                  "iconSize", "spacing", "magnifiedSize", "showLabels", "showAddButton",
+                  "iconSize", "spacing", "widgetSpacing", "magnifiedSize", "showLabels", "showAddButton",
                   "hoverEffect", "magnification", "waveWidth", "hoverSpeed", "bounceOnLaunch",
                   "visibility", "keepWindowsClear", "showDelay", "hideDelay", "triggerSize", "showEdgeHint",
                   "showAnimation", "showAnimationSpeed"],

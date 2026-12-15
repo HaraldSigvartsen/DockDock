@@ -26,6 +26,11 @@ enum DockLayout {
         CGFloat(d.spacing) * min(1, size / max(1, CGFloat(d.iconSize)))
     }
 
+    /// Room kept free on each side of a widget (see `WidgetSpacing`), scaled down with the icons like the spacing.
+    static func widgetMargin(_ d: DockConfig, size: CGFloat) -> CGFloat {
+        d.widgetSpacing.margin(spacing: spacing(d, size: size), size: size)
+    }
+
     /// How much bigger the icon under the pointer gets (1 = not at all).
     static func magRatio(_ d: DockConfig) -> CGFloat {
         d.effectiveHoverEffect == .none ? 1 : max(1, CGFloat(d.magnifiedSize / max(1, d.iconSize)))

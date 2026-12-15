@@ -458,6 +458,8 @@ struct DockConfig: Codable, Equatable, Identifiable {
     var theme: Theme = Theme.presets[0]
     var iconSize: Double = 50
     var spacing: Double = 6
+    /// Extra room around widgets, on top of `spacing` (Compact / Normal / Roomy).
+    var widgetSpacing: WidgetSpacing = .normal
     var magnification: Bool = true
     var magnifiedSize: Double = 76
     var showLabels: Bool = true
@@ -497,6 +499,7 @@ struct DockConfig: Codable, Equatable, Identifiable {
         hideDelay = v(.hideDelay, d.hideDelay); triggerSize = v(.triggerSize, d.triggerSize)
         showEdgeHint = v(.showEdgeHint, d.showEdgeHint); keepWindowsClear = v(.keepWindowsClear, d.keepWindowsClear)
         theme = v(.theme, d.theme); iconSize = v(.iconSize, d.iconSize); spacing = v(.spacing, d.spacing)
+        widgetSpacing = v(.widgetSpacing, d.widgetSpacing)
         magnification = v(.magnification, d.magnification); magnifiedSize = v(.magnifiedSize, d.magnifiedSize)
         showLabels = v(.showLabels, d.showLabels); showAddButton = v(.showAddButton, d.showAddButton)
         showRunning = v(.showRunning, d.showRunning)
@@ -1085,7 +1088,7 @@ final class Store: ObservableObject {
     }
 
     /// Item ids are unique across profiles, so these find the item wherever it lives.
-    private func locate(_ id: UUID) -> (profile: Int, item: Int)? {
+    func locate(_ id: UUID) -> (profile: Int, item: Int)? {
         for (p, prof) in config.profiles.enumerated() {
             if let i = prof.items.firstIndex(where: { $0.id == id }) { return (p, i) }
         }

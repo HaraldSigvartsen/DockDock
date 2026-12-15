@@ -221,6 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @MainActor private func snapshot(to path: String, hoverFrac: Double?, dockIndex: Int?) {
         let list = orderedControllers
         guard let c = dockIndex.flatMap({ $0 < list.count ? list[$0] : nil }) ?? list.first else { NSApp.terminate(nil); return }
+        SnapshotFixture.applyDock()
+        OffscreenRender.active = true   // no AppKit placeholders over the tiles
         c.relayout()
         let st = c.state
         st.visible = true

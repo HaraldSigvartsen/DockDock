@@ -28,4 +28,27 @@ enum SnapshotFixture {
             for i in store.config.profiles.indices { store.config.profiles[i].name = "Profil for veldig mye arbeid \(i + 1)" }
         }
     }
+
+    /// `--snapshot` fixtures for the first dock: `--edge bottom|left|right|top`, `--icon-size N`, and `--widgets` (apps around
+    /// Now Playing and Next Meeting, the case that looked cramped). Never the user's config: snapshot runs use `DOCKDOCK_SUPPORT_DIR`.
+    @MainActor static func applyDock(_ args: [String] = CommandLine.arguments) {
+        let store = Store.shared
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        guard let id = store.config.docks.first?.id else { return }
+        store.updateDock(id) { d in
+            if let e = value("--edge").flatMap({ DockEdge(rawValue: $0) }) { d.edge = e }
+            if let n = value("--icon-size").flatMap(Double.init) { d.iconSize = n; d.magnifiedSize = n * 1.5 }
+            d.visibility = .always
+            d.showRunning = false
+            if let w = value("--wspacing").flatMap({ WidgetSpacing(rawValue: $0) }) { d.widgetSpacing = w }
+        }
+        if args.contains("--widgets"), let pi = store.config.profiles.indices.first {
+            let apps = ["Finder", "Safari", "Mail", "Calendar", "Notes"].map { "/System/Applications/\($0).app" }
+            let finder = "/System/Library/CoreServices/Finder.app"
+            var items: [DockItem] = [.app(finder)] + apps.dropFirst().prefix(2).map { DockItem.app($0) }
+            items += [.widget(.nowPlaying), .widget(.nextEvent)]
+            items += apps.suffix(2).map { DockItem.app($0) }
+            store.config.profiles[pi].items = items
+        }
+    }
 }

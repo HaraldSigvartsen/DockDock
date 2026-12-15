@@ -899,7 +899,12 @@ struct DockPage: View {
                           isOn: store.dockBinding(id, \.showAddButton))
                 AdvancedGroup(id: "layout.size") {
                     SliderRow(title: "Spacing between items", value: store.dockBinding(id, \.spacing), range: 0...20,
-                              format: { "\(Int($0)) pt" }, last: true)
+                              format: { "\(Int($0)) pt" })
+                    Row(title: "Room around widgets", info: "Cards like Now Playing and Next Meeting get more air than icons.", last: true) {
+                        Picker("Room around widgets", selection: store.dockBinding(id, \.widgetSpacing)) {
+                            ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                    }
                 }
             }
 
@@ -1095,8 +1100,8 @@ struct DockLivePreview: View {
             DividerTile(g: g)
         case .pinned(let item) where item.kind == .widget && item.widget != .trash:
             // Widgets as their symbol on a tile of the real size.
-            let w = g.vertical ? (e.cross > 0 ? e.cross : g.size) : e.baseWidth
-            let h = g.vertical ? e.baseWidth : g.size
+            let w = g.vertical ? (e.cross > 0 ? e.cross : g.size) : e.baseWidth - e.margin * 2
+            let h = g.vertical ? e.baseWidth - e.margin * 2 : g.size
             Image(systemName: item.widget?.symbol ?? "square")
                 .font(.system(size: min(w, h) * 0.42, weight: .semibold))
                 .foregroundStyle((item.tint ?? theme.accent).color)
