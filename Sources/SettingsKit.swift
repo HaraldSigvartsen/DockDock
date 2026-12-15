@@ -1,10 +1,9 @@
 import AppKit
 import SwiftUI
 
-// The building blocks every Settings page is made of, so they all share one rhythm: one spacing scale, one card
-// style, one section label, one row (a title, at most a short second line, a control on the right) and one way
-// to tuck long explanations away (an (i) button that opens a popover, also the tooltip) or rarely used knobs
-// (an "Advanced" disclosure at the bottom of a card).
+// The building blocks every Settings page is made of: one spacing scale, one card style, one section title, one row
+// (a title, at most a short second line, a control on the right). Explanations are on demand: a row's `info` is its
+// tooltip, and the card lists all of them behind a single help button.
 
 /// The spacing scale and sizes of the Settings window.
 enum SK {
@@ -15,7 +14,7 @@ enum SK {
     static let s5: CGFloat = 24
     /// Content never stretches wider than this, however wide the window gets.
     static let pageWidth: CGFloat = 640
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 10
     /// Width of a slider in a row, and of the value beside it.
     static let slider: CGFloat = 200
     static let sliderValue: CGFloat = 52
@@ -90,13 +89,32 @@ struct FlowLayout: Layout {
     }
 }
 
+/// A value that lives as long as its view (the `@State` macro is not available to this build).
+final class StateBox<T>: ObservableObject {
+    @Published var value: T
+    init(_ value: T) { self.value = value }
+}
+
 // MARK: - Card
 
-/// A group of rows under one small label. `accessory` sits at the right of the label (a button, a count).
+/// One row's explanation, collected by its card.
+struct RowHelp: Equatable {
+    let title: String
+    let text: String
+}
+
+struct RowHelpKey: PreferenceKey {
+    static var defaultValue: [RowHelp] = []
+    static func reduce(value: inout [RowHelp], nextValue: () -> [RowHelp]) { value += nextValue() }
+}
+
+/// A group of rows under a title. `accessory` sits at the right of the title (a button, a count). When any row
+/// has an `info`, a single help button after the title lists them all.
 struct Card<Content: View, Accessory: View>: View {
     var title: String?
     var accessory: Accessory
     var content: Content
+    @StateObject private var helps = StateBox<[RowHelp]>([])
 
     init(title: String? = nil, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -106,20 +124,20 @@ struct Card<Content: View, Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if title != nil || Accessory.self != EmptyView.self {
-                HStack(alignment: .center) {
+            if title != nil || Accessory.self != EmptyView.self || !helps.value.isEmpty {
+                HStack(alignment: .center, spacing: SK.s2) {
                     if let title { SectionHeader(text: title) }
+                    if !helps.value.isEmpty { HelpButton(helps: helps.value) }
                     Spacer(minLength: SK.s2)
                     accessory
                 }
                 .padding(.bottom, SK.s2)
-                .padding(.horizontal, SK.s1)
             }
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, SK.s3 + 2)
+                .padding(.horizontal, SK.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: SK.radius, style: .continuous).fill(Color.primary.opacity(0.045)))
-                .overlay(RoundedRectangle(cornerRadius: SK.radius, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: SK.radius, style: .continuous).fill(Color.primary.opacity(0.04)))
+                .onPreferenceChange(RowHelpKey.self) { helps.value = $0 }
         }
     }
 }
@@ -133,41 +151,51 @@ extension Card where Accessory == EmptyView {
 struct SectionHeader: View {
     let text: String
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(.secondary)
+        Text(text).font(.system(size: 13, weight: .semibold))
     }
 }
 
-// MARK: - Info
+// MARK: - Help
 
-/// A small (i) that explains a setting in a popover (and as a tooltip), so rows stay one line.
-struct InfoTip: View {
-    let text: String
-    @StateObject private var open = StackFlag()
+/// The one help button of a card: a popover with each row's explanation.
+struct HelpButton: View {
+    let helps: [RowHelp]
+    @StateObject private var open = StateBox(false)
 
     var body: some View {
-        Button { open.on.toggle() } label: {
-            Image(systemName: "info.circle")
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
+        Button { open.value.toggle() } label: {
+            Image(systemName: "questionmark.circle").font(.system(size: 13)).foregroundStyle(.secondary)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(text)
-        .accessibilityLabel("More information")
-        .accessibilityHint(text)
-        .popover(isPresented: Binding(get: { open.on }, set: { open.on = $0 }), arrowEdge: .bottom) {
-            Text(text)
-                .font(.system(size: 12))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 250, alignment: .leading)
-                .padding(SK.s3)
+        .help("What these settings do")
+        .accessibilityLabel("What these settings do")
+        .popover(isPresented: Binding(get: { open.value }, set: { open.value = $0 }), arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: SK.s3) {
+                ForEach(helps, id: \.title) { h in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(h.title).font(.system(size: 12, weight: .semibold))
+                        Text(h.text).font(.system(size: 12)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(width: 280, alignment: .leading)
+            .padding(SK.s4)
         }
     }
+}
+
+/// A help button with its own text, for a card whose rows are not `Row`s.
+struct InfoTip: View {
+    let text: String
+    var body: some View { HelpButton(helps: [RowHelp(title: "About this", text: text)]) }
 }
 
 // MARK: - Rows
 
-/// A title with at most a short second line, an optional (i), and the control on the right.
+/// A title with at most a short second line and the control on the right. `info` is the hover tooltip and is
+/// listed in the card's help popover.
 struct Row<Control: View>: View {
     let title: String
     var subtitle: String?
@@ -178,22 +206,26 @@ struct Row<Control: View>: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: SK.s3) {
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text(title)
-                        if let info { InfoTip(text: info) }
-                    }
+                    Text(title)
                     if let subtitle {
                         Text(subtitle).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .help(info ?? "")
                 Spacer(minLength: SK.s3)
                 control
             }
-            .padding(.vertical, 9)
-            if !last { Divider().opacity(0.6) }
+            .padding(.vertical, SK.s2 + 2)
+            if !last { RowSeparator() }
         }
+        .preference(key: RowHelpKey.self, value: info.map { [RowHelp(title: title, text: $0)] } ?? [])
     }
+}
+
+/// The thin line between two rows.
+struct RowSeparator: View {
+    var body: some View { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1) }
 }
 
 /// An on/off row.
@@ -219,10 +251,18 @@ struct SliderRow: View {
     var last = false
     var subtitle: String? = nil
     var info: String? = nil
+
+    /// The value rounded to the step. The slider itself is continuous: a stepped one draws a tick mark per step.
+    static func snapped(_ v: Double, range: ClosedRange<Double>, step: Double) -> Double {
+        guard step > 0 else { return v }
+        let n = ((v - range.lowerBound) / step).rounded()
+        return min(range.upperBound, max(range.lowerBound, range.lowerBound + n * step))
+    }
+
     var body: some View {
         Row(title: title, subtitle: subtitle, info: info, last: last) {
             HStack(spacing: SK.s2) {
-                Slider(value: $value, in: range, step: step) { Text(title) }
+                Slider(value: Binding(get: { value }, set: { value = Self.snapped($0, range: range, step: step) }), in: range) { Text(title) }
                     .labelsHidden()
                     .accessibilityValue(format(value))
                     .frame(width: SK.slider)
@@ -245,9 +285,9 @@ struct Field<Content: View>: View {
     }
 }
 
-// MARK: - Advanced
+// MARK: - Show more
 
-/// Which "Advanced" groups are open. Kept for the session, so a page you come back to looks as you left it.
+/// Which "Show more" groups are open. Kept for the session, so a page you come back to looks as you left it.
 final class SettingsDisclosure: ObservableObject {
     static let shared = SettingsDisclosure()
     @Published var open: Set<String> = []
@@ -260,7 +300,7 @@ final class SettingsDisclosure: ObservableObject {
     }
 }
 
-/// The rarely used rows of a card, folded away. Put it last in the card; the row above it is `last: true`.
+/// Rows that almost nobody needs, folded away. Put it last in the card; the row above it is `last: true`.
 struct AdvancedGroup<Content: View>: View {
     let id: String
     @ViewBuilder var content: Content
@@ -269,19 +309,19 @@ struct AdvancedGroup<Content: View>: View {
     var body: some View {
         let open = ui.isOpen(id)
         VStack(alignment: .leading, spacing: 0) {
-            Divider().opacity(0.6)
+            RowSeparator()
             Button {
                 withAnimation(.easeOut(duration: 0.18)) { ui.toggle(id) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                    Text("Advanced").font(.system(size: 12, weight: .medium))
+                    Text(open ? "Show less" : "Show more")
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
                     Spacer()
                 }
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .padding(.vertical, 9)
+                .padding(.vertical, SK.s2 + 2)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -291,119 +331,9 @@ struct AdvancedGroup<Content: View>: View {
     }
 }
 
-// MARK: - Visual controls
+// MARK: - Checkbox grid
 
-/// A tiny screen with four clickable edges and a centre for a floating dock: the Position picker.
-struct EdgePicker: View {
-    @Binding var edge: DockEdge
-    var accent: Color
-
-    private let w: CGFloat = 164, h: CGFloat = 104
-
-    var body: some View {
-        ZStack {
-            Wallpaper().clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.18))
-            VStack(spacing: 0) {
-                zone(.top).frame(height: 30)
-                HStack(spacing: 0) {
-                    zone(.left).frame(width: 34)
-                    zone(.floating)
-                    zone(.right).frame(width: 34)
-                }
-                zone(.bottom).frame(height: 30)
-            }
-        }
-        .frame(width: w, height: h)
-        .animation(.easeOut(duration: 0.15), value: edge)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func zone(_ e: DockEdge) -> some View {
-        let on = edge == e
-        return Button { edge = e } label: {
-            ZStack {
-                Color.clear
-                bar(e, on: on)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(e.title)
-        .accessibilityLabel(e.title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    @ViewBuilder private func bar(_ e: DockEdge, on: Bool) -> some View {
-        let fill = on ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.42))
-        let ring = on ? accent.opacity(0.9) : Color.clear
-        switch e {
-        case .top, .bottom:
-            Capsule().fill(fill).frame(width: 64, height: 9)
-                .overlay(Capsule().strokeBorder(ring, lineWidth: 2))
-                .frame(maxHeight: .infinity, alignment: e == .top ? .top : .bottom)
-                .padding(e == .top ? .top : .bottom, 5)
-        case .left, .right:
-            Capsule().fill(fill).frame(width: 9, height: 42)
-                .overlay(Capsule().strokeBorder(ring, lineWidth: 2))
-                .frame(maxWidth: .infinity, alignment: e == .left ? .leading : .trailing)
-                .padding(e == .left ? .leading : .trailing, 5)
-        case .floating:
-            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill).frame(width: 38, height: 20)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(ring, lineWidth: 2))
-        }
-    }
-}
-
-/// The four size presets as little docks of growing icons.
-struct SizeChips: View {
-    let selection: DockSizePreset
-    let choose: (DockSizePreset) -> Void
-    var accent: Color
-
-    var body: some View {
-        HStack(spacing: SK.s2) {
-            ForEach(DockSizePreset.presets + (selection == .custom ? [.custom] : [])) { p in
-                let on = p == selection
-                Button { if p != .custom { choose(p) } } label: {
-                    VStack(spacing: 5) {
-                        HStack(alignment: .bottom, spacing: 2) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                    .fill(on ? accent : Color.primary.opacity(0.35))
-                                    .frame(width: glyph(p), height: glyph(p))
-                            }
-                        }
-                        .frame(height: 26, alignment: .bottom)
-                        Text(p.title).font(.system(size: 11, weight: on ? .semibold : .regular))
-                            .foregroundStyle(on ? Color.primary : Color.secondary)
-                    }
-                    .frame(width: 66, height: 56)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(on ? accent.opacity(0.14) : Color.primary.opacity(0.04)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(on ? accent : Color.primary.opacity(0.08), lineWidth: on ? 1.5 : 1))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-    }
-
-    private func glyph(_ p: DockSizePreset) -> CGFloat {
-        switch p {
-        case .small: return 8
-        case .medium: return 11
-        case .large: return 14
-        case .huge: return 18
-        case .custom: return 12
-        }
-    }
-}
-
-/// Several on/off choices as a grid of checkbox chips (2 to 3 columns), instead of a tall list of switches.
+/// Several on/off choices as native checkboxes in 2 to 3 columns, instead of a tall list of switches.
 struct ToggleGrid<Item: Identifiable & Hashable>: View {
     let items: [Item]
     let title: (Item) -> String
@@ -413,27 +343,13 @@ struct ToggleGrid<Item: Identifiable & Hashable>: View {
     var columns = 3
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SK.s2), count: columns), spacing: SK.s2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns),
+                  alignment: .leading, spacing: SK.s3) {
             ForEach(items) { item in
-                let on = isOn(item)
-                Button { set(item, !on) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 13))
-                            .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                        Text(title(item)).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.85)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 9).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(on ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(on ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08)))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(help(item) ?? title(item))
-                .accessibilityAddTraits(on ? .isSelected : [])
+                Toggle(title(item), isOn: Binding(get: { isOn(item) }, set: { set(item, $0) }))
+                    .toggleStyle(.checkbox)
+                    .lineLimit(1)
+                    .help(help(item) ?? title(item))
             }
         }
         .padding(.vertical, SK.s3)

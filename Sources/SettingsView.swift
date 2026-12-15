@@ -57,6 +57,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var perDock: Bool { [.content, .layout, .theme].contains(self) }
 }
 
+struct ScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 final class SettingsNav: ObservableObject {
     static let shared = SettingsNav()
     @Published var page: SettingsPage = .docks
@@ -120,25 +125,82 @@ struct SettingsView: View {
     @ObservedObject var store = Store.shared
     @Environment(\.colorScheme) private var scheme
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: SK.s5) {
-            Text(nav.page.title).font(.system(size: 26, weight: .bold, design: .rounded))
-                .padding(.top, SK.s2)
-                .accessibilityAddTraits(.isHeader)
-            if nav.page.perDock { DockPicker() }
-            page
+    @ObservedObject private var prefs = PreviewPrefs.shared
+    @StateObject private var scroll = StateBox<CGFloat>(0)
+
+    private var pageTitle: some View {
+        Text(nav.page.title).font(.system(size: 22, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The title and, on the per-dock pages, the dock picker.
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: SK.s3) {
+            pageTitle
+            if nav.page.perDock && (store.config.docks.count > 1 || !PreviewLogic.hasPreview(nav.page)) { DockPicker() }
         }
-        .frame(maxWidth: SK.pageWidth, alignment: .leading)
-        .padding(.horizontal, 28)
-        .padding(.vertical, SK.s5)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The live dock and the inspector of the icon that was clicked.
+    private var preview: some View {
+        VStack(spacing: SK.s2) {
+            DockLivePreview(dockID: nav.dock)
+            PreviewInspector(dockID: nav.dock)
+        }
+    }
+
+    private func pageWidth<C: View>(_ view: C) -> some View {
+        view.frame(maxWidth: SK.pageWidth, alignment: .leading)
+            .padding(.horizontal, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var pinsPreview: Bool { PreviewLogic.hasPreview(nav.page) && prefs.pinned }
+
+    private var scrolled: some View {
+        ScrollView {
+            pageWidth(
+                VStack(alignment: .leading, spacing: SK.s5) {
+                    if !pinsPreview {
+                        heading.padding(.top, SK.s2)
+                        if PreviewLogic.hasPreview(nav.page) { preview }
+                    }
+                    page
+                }
+                .padding(.top, pinsPreview ? SK.s4 : SK.s5)
+                .padding(.bottom, SK.s5)
+            )
+            .background(GeometryReader { g in
+                Color.clear.preference(key: ScrollOffsetKey.self, value: g.frame(in: .named("settingsScroll")).minY)
+            })
+        }
+        .coordinateSpace(name: "settingsScroll")
+        .onPreferenceChange(ScrollOffsetKey.self) { scroll.value = $0 }
+        .id(nav.page)
     }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
             Divider()
-            ScrollView { content }.id(nav.page)
+            VStack(spacing: 0) {
+                if pinsPreview {
+                    pageWidth(
+                        VStack(alignment: .leading, spacing: SK.s3) {
+                            heading
+                            preview
+                        }
+                        .padding(.top, SK.s5).padding(.bottom, SK.s3)
+                    )
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .overlay(alignment: .bottom) {
+                        if PreviewLogic.headerDivider(scrollOffset: scroll.value) { RowSeparator() }
+                    }
+                    .shadow(color: .black.opacity(PreviewLogic.headerDivider(scrollOffset: scroll.value) ? 0.12 : 0), radius: 5, y: 2)
+                    .zIndex(1)
+                }
+                scrolled
+            }
         }
         .ignoresSafeArea()
         .frame(width: 900)
@@ -154,7 +216,7 @@ struct SettingsView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable().frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("DockDock").font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text("DockDock").font(.system(size: 15, weight: .semibold))
                     Text("Version \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -172,12 +234,12 @@ struct SettingsView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 24, height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(p.color.gradient))
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(p.color))
                         Text(p.title).font(.system(size: 13, weight: on ? .semibold : .regular))
                         Spacer()
                         if p == .docks {
                             Text("\(store.config.docks.count)")
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7).padding(.vertical, 1)
                                 .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -377,7 +439,7 @@ struct DockPicker: View {
                         }
                         .padding(.horizontal, 11).padding(.vertical, 6)
                         .foregroundStyle(on ? d.theme.accent.readableText : Color.primary)
-                        .background(Capsule().fill(on ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.06))))
+                        .background(Capsule().fill(on ? AnyShapeStyle(accent) : AnyShapeStyle(Color.primary.opacity(0.06))))
                         .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.1)))
                         .opacity(d.enabled || on ? 1 : 0.6)
                         .contentShape(Capsule())
@@ -570,20 +632,6 @@ struct ThemePage: View {
         let t = d.theme
         let custom = store.customTheme(t.id) != nil
         VStack(alignment: .leading, spacing: SK.s5) {
-            // Hero preview
-            ZStack {
-                Wallpaper()
-                DockPreview(theme: t, dockID: id, height: 64, count: 8)
-            }
-            .frame(height: 150)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(alignment: .topLeading) {
-                Text(t.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Capsule().fill(.black.opacity(0.3)))
-                    .padding(12)
-            }
-
             // Themes: presets, then your own
             VStack(alignment: .leading, spacing: SK.s2) {
                 HStack(spacing: SK.s2) {
@@ -827,302 +875,152 @@ struct DockPage: View {
     var body: some View {
         let id = nav.dock
         let d = store.dock(id)
+        VStack(alignment: .leading, spacing: SK.s5) {
+            positionCard(id, d)
+            sizeCard(id, d)
+            motionCard(id, d)
+            visibilityCard(id, d)
+        }
+    }
+
+    private func positionCard(_ id: UUID, _ d: DockConfig) -> some View {
         let screens = NSScreen.screens
         let connected = Set(screens.compactMap { Displays.uuid($0) })
-        let effect = d.effectiveHoverEffect
-        let preset = DockSizePreset.matching(d)
-        let accent = d.theme.accent.color
-        VStack(alignment: .leading, spacing: SK.s5) {
-            DockLivePreview(dockID: id)
-
-            Card(title: "Position") {
-                Row(title: "Screen", subtitle: d.screenMode == .specific && !connected.contains(d.screenID ?? "")
-                    ? "Not connected, Dock hidden" : nil) {
-                    Picker("Screen", selection: screenBinding(id)) {
-                        Text(ScreenMode.main.title).tag(ScreenMode.main.rawValue)
-                        Text(ScreenMode.pointer.title).tag(ScreenMode.pointer.rawValue)
-                        Text(ScreenMode.builtin.title).tag(ScreenMode.builtin.rawValue)
-                        Divider()
-                        ForEach(Array(screens.enumerated()), id: \.offset) { _, s in
-                            if let uuid = Displays.uuid(s) {
-                                Text(Displays.name(s)).tag("screen:" + uuid)
-                            }
-                        }
-                        if d.screenMode == .specific, let sid = d.screenID, !connected.contains(sid) {
-                            Text("\(d.screenName ?? "Screen") (not connected)").tag("screen:" + sid)
-                        }
-                    }.labelsHidden().frame(width: 260)
-                }
-                HStack(alignment: .top, spacing: SK.s5) {
-                    VStack(spacing: 6) {
-                        EdgePicker(edge: store.dockBinding(id, \.edge), accent: accent)
-                        Text(d.edge.title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: SK.s3) {
-                        if d.edge == .floating {
-                            Field(title: "Position") {
-                                HStack(spacing: 6) {
-                                    Button {
-                                        withAnimation(.spring(duration: 0.35)) { store.updateDock(id) { $0.floatPositions = [:] } }
-                                    } label: { Label("Reset Position", systemImage: "arrow.counterclockwise") }
-                                    InfoTip(text: "Drag the handle ⠿ or the background between the icons. The position is remembered for each screen.")
-                                }
-                            }
-                        } else {
-                            Field(title: "Alignment") {
-                                Picker("Alignment", selection: store.dockBinding(id, \.align)) {
-                                    ForEach(DockAlign.allCases) { Text($0.title(for: d.edge)).tag($0) }
-                                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                            }
-                            Field(title: "Distance from edge") {
-                                HStack(spacing: SK.s2) {
-                                    Slider(value: store.dockBinding(id, \.distance), in: 0...60, step: 1).frame(width: 190)
-                                    Text("\(Int(d.distance)) pt").monospacedDigit().foregroundStyle(.secondary)
-                                        .frame(width: SK.sliderValue, alignment: .trailing)
-                                }
-                            }
+        return Card(title: "Position") {
+            Row(title: "Screen", subtitle: d.screenMode == .specific && !connected.contains(d.screenID ?? "")
+                ? "Not connected, Dock hidden" : nil) {
+                Picker("Screen", selection: screenBinding(id)) {
+                    Text(ScreenMode.main.title).tag(ScreenMode.main.rawValue)
+                    Text(ScreenMode.pointer.title).tag(ScreenMode.pointer.rawValue)
+                    Text(ScreenMode.builtin.title).tag(ScreenMode.builtin.rawValue)
+                    Divider()
+                    ForEach(Array(screens.enumerated()), id: \.offset) { _, s in
+                        if let uuid = Displays.uuid(s) {
+                            Text(Displays.name(s)).tag("screen:" + uuid)
                         }
                     }
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, SK.s3)
+                    if d.screenMode == .specific, let sid = d.screenID, !connected.contains(sid) {
+                        Text("\(d.screenName ?? "Screen") (not connected)").tag("screen:" + sid)
+                    }
+                }.labelsHidden().frame(width: 260)
             }
-
-            Card(title: "Size") {
-                Row(title: "Size") {
-                    SizeChips(selection: preset, choose: { p in store.updateDock(id) { $0.apply(p) } }, accent: accent)
-                }
-                SliderRow(title: "Icon size", value: iconSizeBinding(id), range: 28...96, format: { "\(Int($0)) pt" },
-                          info: "Shrinks automatically when the Dock doesn't fit on the screen.")
-                ToggleRow(title: "Names on hover", isOn: store.dockBinding(id, \.showLabels))
-                ToggleRow(title: "+ button in the Dock", info: "Widgets and settings are also in the menu bar icon.", last: true,
-                          isOn: store.dockBinding(id, \.showAddButton))
-                AdvancedGroup(id: "layout.size") {
-                    SliderRow(title: "Spacing between items", value: store.dockBinding(id, \.spacing), range: 0...20,
-                              format: { "\(Int($0)) pt" })
-                    Row(title: "Room around widgets", info: "Cards like Now Playing and Next Meeting get more air than icons.", last: true) {
-                        Picker("Room around widgets", selection: store.dockBinding(id, \.widgetSpacing)) {
-                            ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                    }
-                }
+            Row(title: "Edge") {
+                Picker("Edge", selection: store.dockBinding(id, \.edge)) {
+                    ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 360)
             }
-
-            Card(title: "Motion") {
-                Row(title: "Hover effect", info: effectInfo) {
-                    Picker("Hover effect", selection: effectBinding(id)) {
-                        ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
-                }
-                if effect == .wave || effect == .zoom {
-                    SliderRow(title: "Magnified size", value: store.dockBinding(id, \.magnifiedSize),
-                              range: max(32, d.iconSize)...160, format: { "\(Int($0)) pt" })
-                }
-                if effect == .lift {
-                    SliderRow(title: "Lift height", value: liftBinding(id), range: 4...60, format: { "\(Int($0)) pt" })
-                }
-                ToggleRow(title: "Bounce when opening an app", last: true, isOn: store.dockBinding(id, \.bounceOnLaunch))
-                if effect != .none {
-                    AdvancedGroup(id: "layout.motion") {
-                        if effect == .wave || effect == .lift {
-                            SliderRow(title: "Wave width", value: store.dockBinding(id, \.waveWidth), range: 1.5...5, step: 0.1,
-                                      format: { String(format: "%.1f×", $0) },
-                                      info: "How far the effect reaches on each side of the pointer, in icon sizes.")
-                        }
-                        SliderRow(title: "Animation speed", value: store.dockBinding(id, \.hoverSpeed), range: 0.3...3, step: 0.1,
-                                  format: { String(format: "%.1f×", $0) }, last: true,
-                                  info: "How quickly icons respond to the pointer and settle again.")
-                    }
-                }
-            }
-
-            Card(title: "Visibility") {
-                let clearRow = d.effectiveVisibility == .always && d.edge != .floating
-                Row(title: "Show the Dock",
-                    info: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out."
-                        : (d.effectiveVisibility == .intellihide
-                           ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it."
-                           : "Auto-hide shows the Dock when the pointer rests at the screen edge."),
+            if d.edge == .floating {
+                Row(title: "Position", info: "Drag the handle ⠿ or the background between the icons. The position is remembered for each screen.",
                     last: true) {
-                    Picker("Show the Dock", selection: Binding(get: { store.dock(id).effectiveVisibility },
-                                                  set: { v in store.updateDock(id) { $0.visibility = v } })) {
-                        ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { Text($0.title).tag($0) }
-                    }.labelsHidden().frame(width: 260)
-                }
-                if clearRow {
-                    Divider().opacity(0.6)
-                    KeepWindowsClearRow(dockID: id, edge: d.edge)
-                }
-                AdvancedGroup(id: "layout.visibility") {
-                    if d.effectiveVisibility.hidesAtEdge {
-                        SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,
-                                  format: { String(format: "%.2f s", $0) })
-                        SliderRow(title: "Delay before hiding", value: store.dockBinding(id, \.hideDelay), range: 0...2, step: 0.05,
-                                  format: { String(format: "%.2f s", $0) })
-                        SliderRow(title: "Activation zone", value: store.dockBinding(id, \.triggerSize), range: 1...40,
-                                  format: { "\(Int($0)) px" },
-                                  info: d.edge.isVertical ? "Push the pointer against the \(d.edge.title.lowercased()) edge of the screen." : nil)
-                        ToggleRow(title: "Edge indicator while hidden", isOn: store.dockBinding(id, \.showEdgeHint))
+                    Button("Reset Position") {
+                        withAnimation(.spring(duration: 0.35)) { store.updateDock(id) { $0.floatPositions = [:] } }
                     }
-                    Row(title: "Show and hide",
-                        info: d.edge == .floating ? "Floating Docks fade in place." : nil) {
-                        Picker("Show and hide animation", selection: store.dockBinding(id, \.showAnimation)) {
-                            ForEach(ShowAnimation.allCases) { Text($0.title).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-                    }
-                    SliderRow(title: "Show and hide speed", value: store.dockBinding(id, \.showAnimationSpeed), range: 0.3...3, step: 0.1,
-                              format: { String(format: "%.1f×", $0) }, last: true)
                 }
+            } else {
+                Row(title: "Alignment") {
+                    Picker("Alignment", selection: store.dockBinding(id, \.align)) {
+                        ForEach(DockAlign.allCases) { Text($0.title(for: d.edge)).tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                }
+                SliderRow(title: "Distance from edge", value: store.dockBinding(id, \.distance), range: 0...60,
+                          format: { "\(Int($0)) pt" }, last: true)
             }
         }
     }
-}
 
-/// A live miniature of the selected dock on the Dock page: its items, size, spacing, placement, theme, running
-/// indicators and hover effect. A pointer sweeps back and forth so Wave, Zoom and Lift can be seen in Settings.
-struct DockLivePreview: View {
-    let dockID: UUID
-    @ObservedObject var store = Store.shared
-    @ObservedObject var running = RunningApps.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.controlActiveState) private var activeState
-
-    var body: some View {
-        let d = store.dock(dockID)
-        // The pointer only sweeps while there is something to see: an effect to show, motion allowed, and the
-        // Settings window in front. A window behind others (or with Reduce Motion on) draws one still frame.
-        let paused = d.effectiveHoverEffect == .none || reduceMotion || activeState == .inactive
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { tl in
-            GeometryReader { box in
-                scene(d, box: box.size, t: tl.date.timeIntervalSinceReferenceDate)
+    private func sizeCard(_ id: UUID, _ d: DockConfig) -> some View {
+        Card(title: "Size") {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Preset")
+                    Spacer()
+                    if DockSizePreset.matching(d) == .custom { Text("Custom").foregroundStyle(.secondary) }
+                }
+                .padding(.top, SK.s2 + 2)
+                PresetSwatches(dockID: id)
+                RowSeparator()
             }
-        }
-        .frame(height: d.edge.isVertical ? 300 : 180)
-        .frame(maxWidth: .infinity)
-        .background(Wallpaper())
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(alignment: d.edge == .right ? .topLeading : .topTrailing) {
-            Text("\(d.edge.title) · \(d.effectiveHoverEffect.title)")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Capsule().fill(.black.opacity(0.3)))
-                .padding(10)
+            SliderRow(title: "Icon size", value: iconSizeBinding(id), range: 28...96, format: { "\($0.formatted()) pt" },
+                      info: "Shrinks automatically when the Dock doesn't fit on the screen.")
+            SliderRow(title: "Spacing", value: store.dockBinding(id, \.spacing), range: 0...20, format: { "\(Int($0)) pt" })
+            Row(title: "Room around widgets", info: "Cards like Now Playing and Next Meeting get more air than icons.") {
+                Picker("Room around widgets", selection: store.dockBinding(id, \.widgetSpacing)) {
+                    ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+            }
+            Row(title: "Room around widgets", info: "Cards like Now Playing and Next Meeting get more air than icons.") {
+                Picker("Room around widgets", selection: store.dockBinding(id, \.widgetSpacing)) {
+                    ForEach(WidgetSpacing.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+            }
+            ToggleRow(title: "Names on hover", isOn: store.dockBinding(id, \.showLabels))
+            ToggleRow(title: "Show the + button", info: "Widgets and settings are also in the menu bar icon.", last: true,
+                      isOn: store.dockBinding(id, \.showAddButton))
         }
     }
 
-    /// The dock at a reduced scale so the first few items fit the box, laid out with the real geometry and
-    /// layout math (`buildEntries`, `computeLayout`).
-    private func scene(_ d: DockConfig, box: CGSize, t: Double) -> some View {
-        var dd = d
-        dd.showRunning = false
-        dd.showAddButton = false
-        let items = Array(store.profile(forDock: dockID).items.prefix(d.edge.isVertical ? 5 : 10))
-        let profile = Profile(name: "", items: items.isEmpty ? [.app("/System/Library/CoreServices/Finder.app")] : items)
-        let vertical = d.edge.isVertical
+    private func motionCard(_ id: UUID, _ d: DockConfig) -> some View {
         let effect = d.effectiveHoverEffect
-        let ratio = effect == .none ? 1 : max(1, CGFloat(d.magnifiedSize / max(1, d.iconSize)))
-        // Fit along the bar and across it (with room for growth and labels).
-        let real = buildEntries(dock: dd, profile: profile, running: [], size: CGFloat(d.iconSize))
-        let realCross = vertical ? max(CGFloat(d.iconSize), real.map(\.cross).max() ?? 0) : CGFloat(d.iconSize)
-        let realLen = real.reduce(0) { $0 + $1.baseWidth } + CGFloat(d.spacing) * CGFloat(max(0, real.count - 1))
-            + CGFloat(d.iconSize) * 0.28
-        let mainRoom = (vertical ? box.height : box.width) - 40
-        let crossRoom = (vertical ? box.width * 0.5 : box.height - 44) - CGFloat(d.distance)
-        let k = max(0.2, min(1, mainRoom / max(1, realLen * (1 + (ratio - 1) * 0.5)),
-                             crossRoom / max(1, realCross * 1.28 + CGFloat(d.iconSize) * (ratio - 1))))
-        let size = (CGFloat(d.iconSize) * k).rounded()
-        let entries = buildEntries(dock: dd, profile: profile, running: [], size: size)
-        var g = DockGeometry()
-        g.vertical = vertical
-        g.size = size
-        g.magSize = size * ratio
-        g.cross = vertical ? max(size, entries.map(\.cross).max() ?? size) : 0
-        g.pad = max(4, (size * 0.14).rounded())
-        g.spacing = (CGFloat(d.spacing) * k).rounded()
-        g.distance = d.edge == .floating ? 24 : max(2, CGFloat(d.distance) * k)
-        g.effect = effect
-        g.waveWidth = CGFloat(d.waveWidth)
-        g.panelSize = box
-        g.baseLength = entries.reduce(0) { $0 + $1.baseWidth } + g.spacing * CGFloat(max(0, entries.count - 1)) + g.pad * 2
-        let mainLen = vertical ? box.height : box.width
-        switch d.edge == .floating ? .center : d.align {
-        case .center: g.baseStart = ((mainLen - g.baseLength) / 2).rounded()
-        case .leading: g.baseStart = 14
-        case .trailing: g.baseStart = (mainLen - g.baseLength - 14).rounded()
-        }
-        g.align = d.edge == .floating ? .center : d.align
-        // The pointer sweeps along the middle 80 % of the bar.
-        let px = g.baseStart + g.baseLength * (0.5 + 0.4 * sin(t * 0.9))
-        let L = computeLayout(entries: entries, g: g, mag: MagState(x: px, amount: effect == .none ? 0 : 1, inBand: true))
-        let edge = d.edge
-        let theme = d.theme
-        let stack = vertical
-            ? AnyLayout(VStackLayout(alignment: edge.side == .leading ? .leading : .trailing, spacing: g.spacing))
-            : AnyLayout(HStackLayout(alignment: edge.side == .bottom ? .bottom : .top, spacing: g.spacing))
-        let depth = g.crossSize + (g.magSize - g.size) + g.pad
-        return ZStack(alignment: edge.panelAlignment) {
-            Color.clear
-            stack {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                    tile(e, g: g, scale: i < L.scales.count ? L.scales[i] : 1, lift: L.lift(i), theme: theme, edge: edge,
-                         hovered: L.hoveredIndex == i && d.showLabels, style: d.indicatorStyle)
-                        .padding(Edge.Set(edge.side), vertical ? max(0, (g.crossSize - (e.cross > 0 ? e.cross : g.size)) / 2) : 0)
-                        .zIndex(L.hoveredIndex == i ? 1 : 0)
-                }
+        return Card(title: "Motion") {
+            Row(title: "Hover effect", info: effectInfo, last: false) {
+                Picker("Hover effect", selection: effectBinding(id)) {
+                    ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
             }
-            .padding(vertical ? .vertical : .horizontal, g.pad)
-            .padding(Edge.Set(edge.side), g.pad)
-            .frame(width: vertical ? depth : nil, height: vertical ? nil : depth, alignment: edge.side.alignment)
-            .background(alignment: edge.side.alignment) {
-                ThemedBackground(theme: theme, radius: min(g.barThickness * theme.cornerRadius, g.barThickness / 2),
-                                 withinWindow: true, vertical: vertical)
-                    .frame(width: vertical ? g.barThickness : nil, height: vertical ? nil : g.barThickness)
+            if effect == .wave || effect == .zoom {
+                SliderRow(title: "Magnified size", value: store.dockBinding(id, \.magnifiedSize),
+                          range: max(32, d.iconSize)...160, format: { "\(Int($0)) pt" })
             }
-            .offset(edge.offset(main: L.left, away: g.distance))
+            if effect == .lift {
+                SliderRow(title: "Lift height", value: liftBinding(id), range: 4...60, format: { "\(Int($0)) pt" })
+            }
+            if effect == .wave || effect == .lift {
+                SliderRow(title: "Wave width", value: store.dockBinding(id, \.waveWidth), range: 1.5...5, step: 0.1,
+                          format: { String(format: "%.1f×", $0) },
+                          info: "How far the effect reaches on each side of the pointer, in icon sizes.")
+            }
             if effect != .none {
-                Image(systemName: "cursorarrow")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.5), radius: 1.5, y: 1)
-                    .offset(edge.offset(main: px - 4, away: g.distance + g.barThickness * 0.3))
-                    .allowsHitTesting(false)
+                SliderRow(title: "Animation speed", value: store.dockBinding(id, \.hoverSpeed), range: 0.3...3, step: 0.1,
+                          format: { String(format: "%.1f×", $0) },
+                          info: "How quickly icons respond to the pointer and settle again.")
             }
+            ToggleRow(title: "Bounce when opening an app", last: true, isOn: store.dockBinding(id, \.bounceOnLaunch))
         }
-        .frame(width: box.width, height: box.height)
-        .themeScheme(theme)
     }
 
-    @ViewBuilder
-    private func tile(_ e: DockEntry, g: DockGeometry, scale: CGFloat, lift: CGFloat, theme: Theme, edge: DockEdge,
-                      hovered: Bool, style: IndicatorStyle) -> some View {
-        switch e.kind {
-        case .pinned(let item) where item.kind == .separator:
-            DividerTile(g: g, blank: item.isBlankSpace, length: e.baseWidth)
-        case .pinned(let item) where item.kind == .widget && item.widget != .trash:
-            // Widgets as their symbol on a tile of the real size.
-            let w = g.vertical ? (e.cross > 0 ? e.cross : g.size) : e.baseWidth - e.margin * 2
-            let h = g.vertical ? e.baseWidth - e.margin * 2 : g.size
-            Image(systemName: item.widget?.symbol ?? "square")
-                .font(.system(size: min(w, h) * 0.42, weight: .semibold))
-                .foregroundStyle((item.tint ?? theme.accent).color)
-                .frame(width: w, height: h)
-                .background(RoundedRectangle(cornerRadius: min(w, h) * 0.24, style: .continuous)
-                    .fill(Color.primary.opacity(theme.tileBackgrounds ? 0.08 : 0)))
-                .hoverLabel(item.customLabel ?? item.displayName, show: hovered && item.customLabel != nil, edge: edge)
-        case .pinned(let item):
-            let sz = g.size * scale
-            ItemGlyph(item: item, size: sz, theme: theme, vertical: g.vertical)
-                .offset(edge.awayOffset(lift))
-                .runningDot(item.kind == .app && running.app(forPath: item.path ?? "") != nil, g: g, edge: edge, theme: theme,
-                            style: style)
-                .hoverLabel(item.customLabel ?? item.displayName, show: hovered, edge: edge, lift: lift)
-        case .grip:
-            Image(systemName: "circle.grid.2x1.fill")
-                .font(.system(size: g.size * 0.2)).rotationEffect(.degrees(90))
-                .foregroundStyle(Color.primary.opacity(0.3))
-                .frame(width: e.baseWidth, height: g.size)
-        default:
-            Color.clear.frame(width: e.baseWidth, height: g.size)
+    private func visibilityCard(_ id: UUID, _ d: DockConfig) -> some View {
+        let clearRow = d.effectiveVisibility == .always && d.edge != .floating
+        let hides = d.effectiveVisibility.hidesAtEdge
+        return Card(title: "Visibility") {
+            Row(title: "Show the Dock",
+                info: d.edge == .floating ? "Floating Docks do not hide at the edge; they fade in and out."
+                    : (d.effectiveVisibility == .intellihide
+                       ? "Slides away while a window is over it, and back when the window has moved off. Resting the pointer at the edge still shows it."
+                       : "Auto-hide shows the Dock when the pointer rests at the screen edge."),
+                last: false) {
+                Picker("Show the Dock", selection: Binding(get: { store.dock(id).effectiveVisibility },
+                                              set: { v in store.updateDock(id) { $0.visibility = v } })) {
+                    ForEach(VisibilityMode.allCases.filter { d.edge != .floating || !$0.hidesAtEdge }) { Text($0.title).tag($0) }
+                }.labelsHidden().frame(width: 260)
+            }
+            if clearRow { KeepWindowsClearRow(dockID: id, edge: d.edge) }
+            if hides {
+                SliderRow(title: "Delay before showing", value: store.dockBinding(id, \.showDelay), range: 0...1.5, step: 0.05,
+                          format: { String(format: "%.2f s", $0) })
+                SliderRow(title: "Delay before hiding", value: store.dockBinding(id, \.hideDelay), range: 0...2, step: 0.05,
+                          format: { String(format: "%.2f s", $0) })
+                SliderRow(title: "Activation zone", value: store.dockBinding(id, \.triggerSize), range: 1...40,
+                          format: { "\(Int($0)) px" },
+                          info: d.edge.isVertical ? "Push the pointer against the \(d.edge.title.lowercased()) edge of the screen." : nil)
+                ToggleRow(title: "Edge indicator while hidden", isOn: store.dockBinding(id, \.showEdgeHint))
+            }
+            Row(title: "Show and hide", info: d.edge == .floating ? "Floating Docks fade in place." : nil) {
+                Picker("Show and hide animation", selection: store.dockBinding(id, \.showAnimation)) {
+                    ForEach(ShowAnimation.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+            }
+            SliderRow(title: "Show and hide speed", value: store.dockBinding(id, \.showAnimationSpeed), range: 0.3...3, step: 0.1,
+                      format: { String(format: "%.1f×", $0) }, last: true)
         }
     }
 }
