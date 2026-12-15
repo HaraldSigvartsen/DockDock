@@ -52,7 +52,7 @@ enum NewWidgets5 {
         case "metronome": MetronomeWidget(ctx: ctx)
         case "soundscape": SoundscapeWidget(ctx: ctx)
         case "quickSearch": QuickSearchWidget(ctx: ctx)
-        default: EmptyView()
+        default: AppWidgets.view(raw, ctx: ctx)
         }
     }
 
@@ -69,7 +69,7 @@ enum NewWidgets5 {
         case "habits": HabitsWidgetMenu(ctx: ctx)
         case "metronome": MetronomeWidgetMenu(ctx: ctx)
         case "soundscape": SoundscapeWidgetMenu(ctx: ctx)
-        default: EmptyView()
+        default: AppWidgets.menu(raw, ctx: ctx)
         }
     }
 
@@ -90,12 +90,12 @@ enum NewWidgets5 {
         case "metronome": MetronomeWidgetPopover(ctx: ctx)
         case "soundscape": SoundscapeWidgetPopover(ctx: ctx)
         case "quickSearch": QuickSearchWidgetPopover(ctx: ctx)
-        default: EmptyView()
+        default: AppWidgets.popover(raw, ctx: ctx)
         }
     }
 
     /// Widgets without a context menu of their own.
-    static let noMenu: Set<String> = ["yearDots", "quickSearch", "binaryClock"]
+    static let noMenu: Set<String> = Set(["yearDots", "quickSearch", "binaryClock"]).union(AppWidgets.noMenu)
 
     static func didRemove(_ raw: String, id: UUID) {
         switch raw {
@@ -104,7 +104,7 @@ enum NewWidgets5 {
         case "metronome": NW5MetronomeModel.shared.forget(id)
         case "soundscape": NW5SoundscapeModel.shared.forget(id)
         case "quickSearch": NW5SearchModel.shared.forget(id)
-        default: break
+        default: AppWidgets.didRemove(raw, id: id)
         }
     }
 

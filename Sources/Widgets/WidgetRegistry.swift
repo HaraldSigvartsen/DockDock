@@ -157,7 +157,7 @@ enum WidgetRegistry {
     static func hasMenu(_ raw: String) -> Bool { has(raw) && !noMenu.contains(raw) && !NewWidgets.noMenu.contains(raw) }
 
     /// Widgets that start their own drag (dragging a file out) and so can't be reordered by dragging.
-    static func ownsDrag(_ raw: String) -> Bool { raw == "recentFile" }
+    static func ownsDrag(_ raw: String) -> Bool { raw == "recentFile" || AppWidgets.ownsDrag.contains(raw) }
 
     @ViewBuilder static func popover(_ raw: String, ctx: WidgetContext) -> some View {
         switch raw {

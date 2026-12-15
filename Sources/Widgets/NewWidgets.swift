@@ -33,7 +33,7 @@ enum NewWidgets {
         WidgetSpec(raw: "counter", title: "Counter", symbol: "plus.circle", category: "Productivity", hoverLabel: true),
         WidgetSpec(raw: "eyeBreak", title: "Eye Break", symbol: "eye", category: "Productivity", hoverLabel: true),
         WidgetSpec(raw: "focus", title: "Focus", symbol: "moon.fill", category: "Controls", widthFactor: 1.2),
-    ] + NewWidgets5.specs   // NewWidgets5-7.swift
+    ] + NewWidgets5.specs + AppWidgets.specs   // NewWidgets5-7.swift, AppWidgets*.swift
 
     @ViewBuilder static func view(_ raw: String, ctx: WidgetContext) -> some View {
         switch raw {

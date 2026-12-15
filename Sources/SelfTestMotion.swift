@@ -213,7 +213,7 @@ enum SelfTestMotion {
         check(raws.count == 18 && Set(raws).count == 18 && raws.allSatisfy { WidgetKind(rawValue: $0)?.spec != nil }, "18 new widgets are registered with unique ids")
         check(raws.allSatisfy { NewWidgets5.gallery[$0].map { !$0.blurb.isEmpty && $0.blurb.count <= 105 && !$0.keywords.isEmpty } == true }, "each new widget has a blurb and search words")
         check(Set(NewWidgets5.gallery.keys) == Set(raws), "the gallery table lists exactly the new widgets")
-        check(WidgetKind.allCases.suffix(raws.count).map(\.rawValue) == raws, "the new widgets are the newest cases, in registry order")
+        check(WidgetKind.allCases.dropLast(AppWidgets.specs.count).suffix(raws.count).map(\.rawValue) == raws, "the 3.0 widgets are the next newest cases, in registry order (the app widgets come after them)")
         let needsInternet = NewWidgets5.gallery.filter { $0.value.need?.kind == .internet }.map(\.key)
         check(Set(needsInternet) == ["forecast", "wind"] && NewWidgets5.gallery["agenda"]?.need?.name == "Calendars" && NewWidgets5.gallery["weekStrip"]?.need?.name == "Calendars", "only the forecast and wind talk to the internet (the Weather request), and the calendar widgets say they need Calendars")
         check(NewWidgets5.noMenu.isSubset(of: Set(raws)) && raws.filter { !NewWidgets5.noMenu.contains($0) }.allSatisfy { WidgetRegistry.hasMenu($0) }, "widgets with a menu are known to the registry")

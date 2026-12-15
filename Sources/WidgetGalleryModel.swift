@@ -61,7 +61,7 @@ struct WidgetGalleryEntry {
 
 enum WidgetGalleryCatalog {
     /// How many of the newest widgets "New" lists (the last cases of `WidgetKind`).
-    static let newCount = 41
+    static let newCount = 4
 
     // MARK: Needs (shared wording)
 
@@ -185,6 +185,7 @@ enum WidgetGalleryCatalog {
         "aiAgents": .init(blurb: "Opens your AI apps, such as ChatGPT, Claude and Perplexity, from one tile.", keywords: ["chatgpt", "claude", "assistant", "llm", "apps"]),
         "askAI": .init(blurb: "Type a question and send it to Claude, ChatGPT, Grok or Perplexity in your browser.", keywords: ["chatgpt", "claude", "grok", "perplexity", "assistant", "search"]),
     ].merging(NewWidgets5.gallery) { a, _ in a }   // NewWidgets5.swift
+    .merging(AppWidgets.gallery) { a, _ in a }   // AppWidgets.swift
 
     static func entry(_ w: WidgetKind) -> WidgetGalleryEntry? { entries[w.rawValue] }
     static func blurb(_ w: WidgetKind) -> String { entries[w.rawValue]?.blurb ?? "" }

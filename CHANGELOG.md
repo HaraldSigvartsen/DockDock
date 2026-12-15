@@ -12,6 +12,8 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 - **A calmer Settings window.** Section titles are plain bold text instead of small grey capitals, rows are separated by thin lines inside one card per section, sliders are the system's own without the dotted tick marks, and the Size and Motion cards show every setting directly instead of hiding half of them behind "Advanced". The (i) on every row is gone: hover a label for its explanation, or use the single **?** next to the section title.
 - **The live Dock stays pinned while you scroll the Layout and Theme pages.** It shows the Dock's real size, spacing, edge and theme, magnifies under your pointer, and replays the hover effect when you change a setting that affects it. Drag an icon in it to reorder; click one to give it a label or tint, or remove it. The pin button in its corner lets it scroll with the page instead; that is remembered.
 - **Size presets are drawn as the real Dock** (Compact, Comfortable, Spacious, Huge) and **Spacing** is next to Icon size. The Dock's edge is a plain Position picker.
+- **Widgets for the apps you use.** App Badge shows any app's icon with its unread count (Outlook, Teams, Slack, Mail, Messages, WhatsApp, Discord) and flashes when it changes; Unread Hub adds several apps together; App Grid puts four apps with their counts and running dots in one tile. Counts use the same Accessibility reading as the dock's badges, nothing else is read.
+- **Workday** is a ring that counts down to the end of your working day (hours and weekends are set in its menu).
 
 ## 3.0.2
 

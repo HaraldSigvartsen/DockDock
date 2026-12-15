@@ -402,6 +402,7 @@ enum SelfTest {
             SelfTestOnboarding.run(check)
             SelfTestWidgets.run(check)
             SelfTestMotion.run(check)
+            SelfTestAppWidgets.run(check)
             SelfTestProfileStrip.run(check)
             SelfTestRecents.run(check)
             SelfTestMenuPlacement.run(check)
