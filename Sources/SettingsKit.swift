@@ -273,18 +273,6 @@ struct SliderRow: View {
     }
 }
 
-/// A small label over a control, for controls that sit side by side with a picture (not in a Row).
-struct Field<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: SK.s1 + 2) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            content
-        }
-    }
-}
-
 // MARK: - Show more
 
 /// Which "Show more" groups are open. Kept for the session, so a page you come back to looks as you left it.
