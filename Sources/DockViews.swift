@@ -379,9 +379,12 @@ struct EntryView: View {
         case .folder:
             FolderTile(item: item, scale: scale, hovered: hovered, state: state, settings: settings, lift: lift)
         case .separator:
-            DividerTile(g: state.geo)
+            DividerTile(g: state.geo, blank: item.isBlankSpace, length: entry.baseWidth)
                 .liveContextMenu {
-                    Button("Remove Separator") { Store.shared.remove(item.id) }
+                    Button(item.isBlankSpace ? "Show a Line" : "Make Blank Space") {
+                        Store.shared.updateItem(item.id) { $0.config = $0.isBlankSpace ? nil : ["gap": "1"] }
+                    }
+                    Button(item.isBlankSpace ? "Remove Space" : "Remove Separator") { Store.shared.remove(item.id) }
                     DockSubmenu(dockID: state.dockID, show: settings.global.appMenuHas(.dockMenu))
                 }
         case .widget:
@@ -395,11 +398,14 @@ struct EntryView: View {
 
 struct DividerTile: View {
     let g: DockGeometry
+    /// A gap without a line (see `DockItem.space`), `length` long along the bar.
+    var blank = false
+    var length: CGFloat = 9
     var body: some View {
         let line = g.size * 0.72
-        Rectangle().fill(Color.primary.opacity(0.22))
+        Rectangle().fill(Color.primary.opacity(blank ? 0 : 0.22))
             .frame(width: g.vertical ? line : 1, height: g.vertical ? 1 : line)
-            .frame(width: g.vertical ? g.size : 9, height: g.vertical ? 9 : g.size)
+            .frame(width: g.vertical ? g.size : length, height: g.vertical ? length : g.size)
             // The whole 9 pt strip takes clicks, so right-click and drag-out are easy to hit.
             .contentShape(Rectangle())
             .accessibilityHidden(true)
@@ -960,6 +966,7 @@ struct DockMenuItems: View {
             }
             Button("App or Folder…") { AppDelegate.shared.pickAndAdd(dock: dockID) }
             Button("Separator") { withAnimation { store.add(.separator, toDock: dockID) } }
+            Button("Blank Space") { withAnimation { store.add(.space, toDock: dockID) } }
         }
         Divider()
         Menu("Visibility") {

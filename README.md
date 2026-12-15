@@ -109,6 +109,8 @@
 | **Hide from screen sharing** | Optional. Keeps the docks, previews and stacks out of screen shares, recordings and screenshots. |
 | **Profiles** | Switch what a dock shows (Work, Focus, Evening) from the menu, by scrolling on the dock, or with <kbd>⌃⌥⌘1</kbd>–<kbd>9</kbd>. |
 | **Magnification** | Choose a wave, zoom or lift effect and set its width and speed. The dock grows around a fixed centre, so it never slides away from your pointer. |
+| **Customise a widget** | Right-click a widget ▸ Customise…: size (small, wide, large), style (glass card, flat, bare), accent colour, name on hover. Settings ▸ Layout ▸ Advanced ▸ Room around widgets sets how much air cards get next to icons. |
+| **Back up settings** | Menu bar icon ▸ Back Up Settings… saves your docks, profiles and themes in one file; Restore Settings… brings them back (a copy of the current ones is kept first). Right-click a separator ▸ Make Blank Space for a gap without a line. |
 | **Edit in place** | Press <kbd>⌃⌥⌘E</kbd> and drag items around on the real dock. Or use the Content page and the map on the Docks page in Settings. |
 | **Windows stay clear** | While a dock is always visible at a screen edge, no ordinary window rests behind it: maximised and snapped windows end just before it, new, restored or dragged windows are slid up out of it. A dock that only shows on hover leaves the whole screen to your windows. |
 | **Full screen aware** | A display showing a full-screen app (native, Split View, a game or video player's own full screen) has no dock at all. Turn on Show Docks in full screen to let it slide in when the pointer rests at the edge. |

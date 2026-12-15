@@ -1097,7 +1097,7 @@ struct DockLivePreview: View {
                       hovered: Bool, style: IndicatorStyle) -> some View {
         switch e.kind {
         case .pinned(let item) where item.kind == .separator:
-            DividerTile(g: g)
+            DividerTile(g: g, blank: item.isBlankSpace, length: e.baseWidth)
         case .pinned(let item) where item.kind == .widget && item.widget != .trash:
             // Widgets as their symbol on a tile of the real size.
             let w = g.vertical ? (e.cross > 0 ? e.cross : g.size) : e.baseWidth - e.margin * 2

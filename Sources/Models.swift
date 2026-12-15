@@ -124,6 +124,12 @@ struct DockItem: Codable, Identifiable, Hashable {
     static func folder(_ path: String) -> DockItem { DockItem(kind: .folder, path: path) }
     static func widget(_ w: WidgetKind) -> DockItem { DockItem(kind: .widget, widget: w) }
     static var separator: DockItem { DockItem(kind: .separator) }
+    /// A separator drawn as an empty gap instead of a line (`config["gap"] = "1"`), for grouping items.
+    static var space: DockItem { DockItem(kind: .separator, config: ["gap": "1"]) }
+
+    var isBlankSpace: Bool { kind == .separator && config?["gap"] == "1" }
+    /// The slot a separator takes along the bar: a line's 9 pt, or a gap of about half an icon.
+    static func separatorLength(blank: Bool, size: CGFloat) -> CGFloat { blank ? max(14, (size * 0.5).rounded()) : 9 }
 
     var displayName: String {
         switch kind {
@@ -133,7 +139,7 @@ struct DockItem: Codable, Identifiable, Hashable {
             if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
             return name
         case .widget: return widget?.title ?? "Widget"
-        case .separator: return "Separator"
+        case .separator: return isBlankSpace ? "Space" : "Separator"
         }
     }
 

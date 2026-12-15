@@ -20,6 +20,8 @@ enum SelfTestWidgetSpacing {
         spacing(check)
         options(check)
         layout(check)
+        blankSpace(check)
+        backup(check)
     }
 
     private static func config(_ check: (Bool, String) -> Void) {
@@ -154,5 +156,70 @@ enum SelfTestWidgetSpacing {
         check(still, "widget layout: the bar's centre doesn't move while the pointer sweeps along it, with margins and sizes")
         check(inside, "widget layout: the bar stays inside its panel while hovering, with margins and sizes")
         check(flat, "widget layout: widgets never magnify")
+    }
+
+    /// A separator can be a blank gap: same item kind, so everything that knows separators keeps working.
+    private static func blankSpace(_ check: (Bool, String) -> Void) {
+        let line = DockItem.separator, gap = DockItem.space
+        check(!line.isBlankSpace && gap.isBlankSpace && gap.kind == .separator && gap.displayName == "Space", "blank space: a separator with gap set is a space")
+        let back = (try? JSONEncoder().encode(gap)).flatMap { try? JSONDecoder().decode(DockItem.self, from: $0) }
+        check(back?.isBlankSpace == true, "blank space: it is saved and read back")
+        var ok = true, wider = true
+        for edge in [DockEdge.bottom, .left] {
+            for icon in [28.0, 50, 96] {
+                let prof = Profile(name: "t", items: [.app("/A.app"), line, gap, .app("/B.app")])
+                let es = buildEntries(dock: dock(edge, .normal, icon: icon), profile: prof, running: [], size: CGFloat(icon))
+                ok = ok && es[1].baseWidth == 9 && es[2].baseWidth == DockItem.separatorLength(blank: true, size: CGFloat(icon)) && !es[2].magnifies
+                wider = wider && es[2].baseWidth > es[1].baseWidth
+            }
+        }
+        check(ok && wider, "blank space: it takes a slot of about half an icon, a line keeps its 9 pt, and neither magnifies")
+        // Hover maths with a gap in the bar: the pointer over the gap belongs to the gap, not to a neighbour.
+        let d = dock(.bottom, .normal)
+        let screen = SelfTestGeometry.screens[0]
+        let p = DockLayout.plan(dock: d, profile: Profile(name: "t", items: [.app("/A.app"), gap, .app("/B.app")]), running: [], profileCount: 1,
+                                frame: screen.frame, visible: screen.visible, floatPos: .standard)
+        let gx = p.geo.baseStart + p.geo.pad + p.entries[0].baseWidth + p.geo.spacing + p.entries[1].baseWidth / 2
+        let lay = computeLayout(entries: p.entries, g: p.geo, mag: MagState(x: gx, amount: 1, inBand: true))
+        check(lay.hoveredIndex == 1, "blank space: the pointer over the gap hovers the gap")
+    }
+
+    /// Back Up / Restore Settings: the file is a config, a restore refuses anything else, and what was in use is kept first.
+    @MainActor private static func backupChecks(_ check: (Bool, String) -> Void) {
+        let store = Store.shared
+        let original = store.config
+        guard let data = SettingsBackup.data(for: original) else { check(false, "backup: the settings can be written"); return }
+        switch SettingsBackup.parse(data) {
+        case .success(let r):
+            check(r.summary.docks == original.docks.count && r.summary.profiles == original.profiles.count && !r.summary.repaired
+                  && Store.encode(r.config) == Store.encode(Store.normalized(original)),
+                  "backup: a backup file reads back as the same settings (\(r.summary.text))")
+        case .failure: check(false, "backup: a backup file reads back as the same settings")
+        }
+        for (name, bytes) in [("an empty object", "{}"), ("a list", "[1,2,3]"), ("text", "hello"), ("unrelated JSON", #"{"name":"x"}"#), ("nothing", "")] {
+            if case .failure = SettingsBackup.parse(Data(bytes.utf8)) { continue }
+            check(false, "backup: \(name) is refused instead of replacing the settings")
+            return
+        }
+        check(true, "backup: files that aren't settings are refused")
+        // Damaged parts are dropped, the rest is kept.
+        let partly = Data(#"{"docks":[{"name":"A"}],"profiles":[{"name":"P","items":[{"kind":"app","path":"/A.app"},{"kind":"nonsense"}]}],"settings":{}}"#.utf8)
+        if case .success(let r) = SettingsBackup.parse(partly) {
+            check(r.config.docks.first?.name == "A" && r.config.profiles.first?.items.count == 1, "backup: unreadable items are left out, the rest is restored")
+        } else { check(false, "backup: unreadable items are left out, the rest is restored") }
+        // Apply: the settings in use are copied aside first.
+        var changed = original
+        changed.profiles[0].name = "Restored " + changed.profiles[0].name
+        let applied = SettingsBackup.apply(changed, to: store)
+        let kept = (try? Data(contentsOf: SettingsBackup.beforeRestoreURL)).flatMap { try? JSONDecoder().decode(Config.self, from: $0) }
+        check(applied && store.config.profiles[0].name == changed.profiles[0].name && kept?.profiles.first?.name == original.profiles[0].name,
+              "backup: restoring keeps a copy of the settings in use and switches to the file's")
+        store.config = original
+        store.save()
+        try? FileManager.default.removeItem(at: SettingsBackup.beforeRestoreURL)
+    }
+
+    private static func backup(_ check: (Bool, String) -> Void) {
+        MainActor.assumeIsolated { backupChecks(check) }
     }
 }

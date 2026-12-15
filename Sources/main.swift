@@ -485,6 +485,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         copyDiag.target = self
         menu.addItem(copyDiag)
 
+        let backUp = NSMenuItem(title: "Back Up Settings…", action: #selector(backUpSettingsAction), keyEquivalent: "")
+        backUp.target = self
+        menu.addItem(backUp)
+        let restore = NSMenuItem(title: "Restore Settings…", action: #selector(restoreSettingsAction), keyEquivalent: "")
+        restore.target = self
+        menu.addItem(restore)
+
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         update.target = self
         menu.addItem(update)

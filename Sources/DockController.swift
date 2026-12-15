@@ -200,7 +200,8 @@ func buildEntries(dock s: DockConfig, profile: Profile, running: [NSRunningAppli
         case .app, .folder:
             return DockEntry(id: id, kind: .pinned(item), baseWidth: size, magnifies: magnifies, cross: size)
         case .separator:
-            return DockEntry(id: id, kind: .pinned(item), baseWidth: 9, magnifies: false, cross: size)
+            return DockEntry(id: id, kind: .pinned(item), baseWidth: DockItem.separatorLength(blank: item.isBlankSpace, size: size),
+                             magnifies: false, cross: size)
         case .widget:
             let wf = item.effectiveWidthFactor
             let m = item.isCardWidget ? DockLayout.widgetMargin(s, size: size) : 0

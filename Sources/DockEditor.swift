@@ -469,7 +469,7 @@ private struct DETile: View {
                 WidgetContent(item: item, size: g.size, scale: scale, theme: theme, interactive: false)
                     .overlay(Rectangle().fill(Color.black.opacity(0.001)))
             case .separator:
-                DividerTile(g: g)
+                DividerTile(g: g, blank: item.isBlankSpace, length: entry.baseWidth)
             }
         case .running(let a):
             icon(a.bundleURL?.path ?? "", style: IconStyle(), size: sz)
