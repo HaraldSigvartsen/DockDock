@@ -5,6 +5,10 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 ## Unreleased
 
+## 3.1
+
+More room around widgets, a calmer Settings window with a live Dock pinned at the top, 12 new widgets for the apps people use, and simple per-widget customising.
+
 - **Widgets are no longer cramped.** Cards such as Now Playing and Next Meeting get clearly more room than icons: about 11 pt between an icon and a card and 16 pt between two cards at the default size (icons keep 6 pt), more padding inside the card, a corner radius that follows the dock's, and it all scales with the icon size. A new **Room around widgets** setting (Compact, Normal, Roomy; Normal by default, remembered per dock) is on Settings > Layout under Advanced. Compact is the old look.
 - **Right-click a widget > Customise…** opens a popover with large controls that apply as you click: **Size** (Small, Wide, Large, for widgets that are wider than an icon), **Style** (Glass card, Flat, Bare), **Accent colour** (swatches or Match theme), **Show name on hover**, and 12/24-hour time for the clocks that have it. **Reset** puts the widget back. The choices are saved with each widget.
 - **Back Up Settings… and Restore Settings…** in the menu bar menu. One JSON file with your docks, profiles, themes and switches, for a new Mac or to undo an experiment. Restore checks the file, shows what is in it, and keeps what you had as `config.before-restore.json` first. Nothing leaves the Mac and no permission is needed.
