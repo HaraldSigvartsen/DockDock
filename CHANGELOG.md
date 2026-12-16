@@ -9,6 +9,8 @@ the ones people read. `Tools/release.sh` takes the section for the version in `R
 
 The Customise popover for widgets was cramped and its colour row ran past the edge. It now uses the system's own segmented controls, switches with the label on the left, and a colour row that fits.
 
+- **A calmer Customise popover.** Size and Style are the system's own segmented controls, switches have the label on the left, and the colour row fits inside the popover.
+
 ## 3.1
 
 More room around widgets, a calmer Settings window with a live Dock pinned at the top, 12 new widgets for the apps people use, and simple per-widget customising.
