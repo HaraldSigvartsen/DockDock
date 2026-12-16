@@ -184,7 +184,7 @@ struct WidgetCustomiseView: View {
         if let loc = store.locate(itemID) {
             let item = store.config.profiles[loc.profile].items[loc.item]
             let kind = item.widget ?? .clock
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 8) {
                     Image(systemName: kind.symbol).font(.title3).foregroundStyle(accent)
                     Text("Customise \(kind.title)").font(.headline)
@@ -203,15 +203,13 @@ struct WidgetCustomiseView: View {
                     }
                 }
                 section("Accent colour") { swatches(item) }
-                Toggle("Show name on hover", isOn: Binding(
+                toggleRow("Show name on hover", isOn: Binding(
                     get: { item.widgetTitleOverride ?? Self.defaultShowsTitle(kind) },
                     set: { store.setItemOption(itemID, "wtitle", $0 ? "1" : "0") }))
-                    .toggleStyle(.switch).controlSize(.regular)
                 if Self.hourWidgets.contains(kind) {
-                    Toggle("24-hour time", isOn: Binding(
+                    toggleRow("24-hour time", isOn: Binding(
                         get: { NW5Clock.use24h(item.config ?? [:]) },
                         set: { store.setItemOption(itemID, "hours", $0 ? nil : "12") }))
-                        .toggleStyle(.switch).controlSize(.regular)
                 }
                 HStack {
                     Spacer()
@@ -219,7 +217,7 @@ struct WidgetCustomiseView: View {
                         .disabled(!item.hasWidgetCustomisation)
                 }
             }
-            .padding(18)
+            .padding(20)
             .frame(width: 320)
         } else {
             Text("This widget is gone.").padding(18)
@@ -238,23 +236,19 @@ struct WidgetCustomiseView: View {
         }
     }
 
-    private func segmented<T: Identifiable & Equatable>(_ all: [T], selected: T, pick: @escaping (T) -> Void) -> some View where T: RawRepresentable, T.RawValue == String {
-        HStack(spacing: 6) {
-            ForEach(all) { v in
-                let on = v == selected
-                Button { pick(v) } label: {
-                    Text(label(v))
-                        .font(.system(size: 13, weight: on ? .semibold : .regular))
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(on ? accent.opacity(0.25) : Color.primary.opacity(0.06)))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(on ? accent : Color.clear, lineWidth: 1.5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+            Spacer(minLength: 12)
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
+    }
+
+    private func segmented<T: Identifiable & Hashable>(_ all: [T], selected: T, pick: @escaping (T) -> Void) -> some View where T: RawRepresentable, T.RawValue == String {
+        Picker("", selection: Binding(get: { selected }, set: pick)) {
+            ForEach(all) { Text(label($0)).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden()
     }
 
     private func label<T: RawRepresentable>(_ v: T) -> String where T.RawValue == String {
@@ -266,11 +260,11 @@ struct WidgetCustomiseView: View {
     private func swatches(_ item: DockItem) -> some View {
         let hex = item.config?["tint"]
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: DETintPicker.presets.count), spacing: 4) {
                 ForEach(DETintPicker.presets, id: \.self) { h in
                     Button { store.setItemOption(itemID, "tint", h) } label: {
                         Circle().fill(deColor(h) ?? .gray)
-                            .frame(width: 22, height: 22)
+                            .frame(width: 20, height: 20)
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.18)))
                             .padding(3)
                             .overlay(Circle().strokeBorder(hex?.uppercased() == h ? Color.primary.opacity(0.85) : Color.clear, lineWidth: 2))
